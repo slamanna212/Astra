@@ -1,0 +1,40 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  # Backend resolves with uv (backend/uv.lock + pyproject). backend/pyproject.toml
+  # requires-python >=3.12,<3.14, so an interpreter bump is not a routine update.
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      uv-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    ignore:
+      # deploy/Dockerfile builds the frontend on node:24-alpine; Node 24 is the fleet standard.
+      - dependency-name: 'node'
+        versions: ['>=25']
+      # The runtime base must stay byte-identical to the Hermes gateway image:
+      # Astra imports Hermes in-process, so tag+digest upgrades are coordinated
+      # with the gateway deployment, never proposed as a drive-by PR.
+      - dependency-name: 'nousresearch/hermes-agent'
