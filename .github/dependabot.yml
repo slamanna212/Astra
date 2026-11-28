@@ -15,6 +15,11 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # Node 24 is the fleet standard (deploy/Dockerfile builds on node:24-alpine);
+      # @types/node must not run ahead of the runtime, same rule as Celeste.
+      - dependency-name: '@types/node'
+        versions: ['>=25']
 
   # Backend resolves with uv (backend/uv.lock + pyproject). backend/pyproject.toml
   # requires-python >=3.12,<3.14, so an interpreter bump is not a routine update.
