@@ -5,19 +5,19 @@ description = "Astra: web UI backend for a single-user Hermes Agent deployment"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "fastapi>=0.115,<1",
+    "fastapi>=0.165.0,<1",
     "uvicorn[standard]>=0.54.0,<1",
     "httpx>=0.28,<1",
-    "python-dotenv>=1.0",
-    "pyyaml>=6.0",
-    "python-multipart>=0.0.9",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest>=8",
-    "anyio>=4",
-    "ruff>=0.14",
+    "pytest>=9.2.0",
+    "anyio>=4.16.0",
+    "ruff>=0.17.6",
 ]
 
 [build-system]
