@@ -1,0 +1,172 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from astra.app import create_app
+from astra.config import Settings
+
+from .conftest import CSRF, SECRET, login
+
+URL = "/api/deliverables"
+
+
+@pytest.fixture
+def api(tmp_path, password_hash, monkeypatch):
+    monkeypatch.setenv("ASTRA_DELIVERABLES_DIR", str(tmp_path / "store"))
+    root = tmp_path / "workspace"
+    root.mkdir()
+    settings = Settings.from_env(
+        {
+            "HERMES_HOME": str(tmp_path),
+            "ASTRA_WORKSPACE_DIR": str(root),
+            "ASTRA_SESSION_SECRET": SECRET,
+            "ASTRA_PASSWORD_HASH": password_hash,
+            "ASTRA_COOKIE_SECURE": "false",
+            "ASTRA_STATIC_DIR": str(tmp_path / "none"),
+        }
+    )
+    from astra import app as module
+    from astra.routes import deliverables
+
+    if deliverables not in module.PROFILE_ROUTERS:
+        monkeypatch.setattr(module, "PROFILE_ROUTERS", (*module.PROFILE_ROUTERS, deliverables))
+    app = create_app(settings)
+    with TestClient(app) as c:
+        assert c.get(URL).status_code == 401
+        login(c)
+        assert c.post(URL, json={}).status_code == 403
+        c.headers.update(CSRF)
+        yield c, root
+
+
+def test_versions(api):
+    c, root = api
+    path = root / "notes.md"
+    data = {"path": path.name, "session": "s1", "task": "t1"}
+    for n in (1, 2):
+        path.write_text(f"<script>{n}</script>")
+        res = c.post(URL, json=data)
+        assert res.status_code == 200, res.text
+        assert res.json()["version"] == n
+    items = c.get(URL + "?session=s1&task=t1").json()
+    assert len(items) == 2 and not c.get(URL + "?task=t2").json()
+    item = URL + "/" + items[-1]["id"]
+    assert c.get(item).json()["text"] == "<script>1</script>"
+    dl = c.get(item + "/download")
+    assert dl.text == "<script>1</script>" and dl.headers["content-disposition"].startswith(
+        "attachment"
+    )
+    assert dl.headers["x-content-type-options"] == "nosniff"
+    (root / "link.md").symlink_to(path)
+    for name in [
+        "link.md",
+        "../notes.md",
+        "/notes.md",
+        "credentials.md",
+        ".env.json",
+        "unsafe.html",
+    ]:
+        assert c.post(URL, json={**data, "path": name}).is_client_error
+    for content in ["x" * 300000, "a\0b", "GITHUB_TOKEN=fake"]:
+        path.write_text(content)
+        assert c.post(URL, json=data).is_client_error
+
+
+def test_review(api, monkeypatch):
+    import httpx
+
+    from astra import delivery_review as gh
+
+    c, _ = api
+    repo = "slamanna212/demo"
+
+    def target(ref, sha):
+        return {"ref": ref, "sha": sha, "repo": {"full_name": repo}}
+
+    shas = {"main": "a" * 40, "feature": "b" * 40}
+    writes = []
+
+    def handle(req):
+        import json
+
+        assert req.headers["authorization"] == "Bearer fake"
+        assert req.url.path.startswith("/repos/" + repo)
+        path = req.url.path.removeprefix("/repos/" + repo)
+        if req.method == "POST":
+            data = json.loads(req.content)
+            writes.append((path, data))
+            if path == "/git/refs":
+                shas[data["ref"].removeprefix("refs/heads/")] = data["sha"]
+                return httpx.Response(
+                    201, json={"ref": data["ref"], "object": {"sha": data["sha"]}}
+                )
+            assert path == "/pulls"
+            return httpx.Response(
+                201,
+                json={
+                    "number": 7,
+                    "head": target(data["head"], shas["feature"]),
+                    "base": target("main", shas["main"]),
+                },
+            )
+        if path == "":
+            return httpx.Response(200, json={"full_name": repo})
+        if path == "/contents" or path == "/pulls":
+            return httpx.Response(200, json=[])
+        if path.startswith("/git/ref/heads/"):
+            ref = path.removeprefix("/git/ref/heads/")
+            return httpx.Response(
+                200, json={"ref": "refs/heads/" + ref, "object": {"sha": shas[ref]}}
+            )
+        assert path == "/compare/" + shas["main"] + "..." + shas["feature"]
+        assert req.headers["accept"] == "application/vnd.github.diff"
+        return httpx.Response(200, text="diff --git a/test b/test\n+real")
+
+    monkeypatch.setattr(gh, "token", lambda: "fake")
+    monkeypatch.setattr(gh, "transport", httpx.MockTransport(handle))
+
+    def post(action, **body):
+        return c.post(URL + "/review/" + action, json=body)
+
+    data = {"repo": repo, "base": "main", "head": "feature", "title": "New feature"}
+    assert post("diff", **(data | {"repo": "upstream/test"})).status_code == 422
+    assert post("diff", **(data | {"head": "../main"})).is_client_error
+
+    def review():
+        diff = post("diff", **data).json()
+        assert "+real" in diff["diff"]
+        return {"id": diff["id"], "sha": diff["sha"], "base_sha": diff["base_sha"]}
+
+    approval = review()
+    assert post("approve", **(approval | {"sha": "c" * 40})).status_code == 409
+    assert post("changes", **approval, comment="Fix tests").json()["comment"] == "Fix tests"
+    assert post("approve", **approval).status_code == 409
+    approval = review()
+    shas["feature"] = "d" * 40
+    assert post("approve", **approval).status_code == 409
+    approval = review()
+    shas["main"] = "e" * 40
+    assert post("approve", **approval).status_code == 409
+    assert not writes
+    approval = review()
+    assert post("approve", **approval).json()["url"] == "https://github.com/" + repo + "/pull/7"
+    assert post("approve", **approval).status_code == 409
+    assert post("approve", **review()).status_code == 409
+    assert [w[0] for w in writes] == ["/git/refs", "/pulls"]
+    assert writes[0][1] == {"ref": "refs/heads/" + writes[1][1]["head"], "sha": approval["sha"]}
+
+
+def test_work_blocked(api, monkeypatch):
+    from astra import delivery_review as gh
+
+    c, root = api
+    monkeypatch.setattr(gh, "token", lambda: pytest.fail("Voyager invoked"))
+    monkeypatch.setattr(
+        type(c.app.state.ctx.settings), "hermes_home", property(lambda _: root / "work")
+    )
+    assert (
+        c.post(
+            URL + "/review/diff",
+            json={"repo": "slamanna212/demo", "base": "main", "head": "feature", "title": "Demo"},
+        ).status_code
+        == 403
+    )

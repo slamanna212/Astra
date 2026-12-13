@@ -18,7 +18,10 @@ from astra.config import Settings, apply_hermes_src
 from astra.db import StateDB, StateDBUnavailable
 from astra.deps import AppContext, ProfileContexts, close_context
 from astra.middleware import ApiGuardMiddleware, ProfilePathMiddleware
+from astra.profile_proxy import ProfileProxy
+from astra.research import install_research
 from astra.routes import auth as auth_routes
+from astra.routes import browser_activity, capabilities, deliverables, performance
 from astra.routes import chat as chat_routes
 from astra.routes import cron as cron_routes
 from astra.routes import files as files_routes
@@ -38,9 +41,8 @@ from astra.routes import terminal as terminal_routes
 log = logging.getLogger(__name__)
 
 
-# Routers that read or write profile-owned state. Each is mounted twice: once at ``/api`` for
-# the default profile and once at ``/api/profiles/{profile}`` for a named one.
 PROFILE_ROUTERS = (
+    browser_activity, performance, deliverables,
     chat_routes,
     session_routes,
     message_routes,
@@ -57,12 +59,7 @@ PROFILE_ROUTERS = (
 )
 
 
-def create_app(settings: Settings) -> FastAPI:
-    """Build the application.
-
-    One process serves every profile: ``/api/...`` is the default profile, and
-    ``/api/profiles/<name>/...`` serves that profile's own home through the same routes.
-    """
+def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
     apply_hermes_src(settings)
     ctx = AppContext(settings=settings, db=StateDB(settings.paths.state_db))
     contexts = ProfileContexts(ctx)
@@ -78,6 +75,10 @@ def create_app(settings: Settings) -> FastAPI:
         # Hermes detaches every top-level delegation and hands the result back through a
         # process-global completion queue. Without a consumer on this surface those results are
         # lost silently; see astra.completions for the full story.
+        if not worker:
+            await capabilities.startup(ctx)
+        if settings.hermes_src is not None and not worker:
+            install_research("default")
         consumer_task = asyncio.create_task(
             CompletionConsumer(ctx, contexts).run(), name="astra-completions"
         )
@@ -92,6 +93,8 @@ def create_app(settings: Settings) -> FastAPI:
             await asyncio.gather(consumer_task, return_exceptions=True)
             await contexts.close()
             await close_context(ctx)
+            if not worker:
+                await capabilities.shutdown(ctx)
 
     app = FastAPI(
         title="Astra",
@@ -108,11 +111,32 @@ def create_app(settings: Settings) -> FastAPI:
     async def _state_db_unavailable(_: Request, __: StateDBUnavailable) -> JSONResponse:
         return JSONResponse({"detail": "state.db unavailable"}, status_code=503)
 
-    app.include_router(health_routes.router)
-    app.include_router(auth_routes.router)
-    app.include_router(profiles_routes.router)
+    if not worker:
+        app.include_router(capabilities.router)
+        app.include_router(health_routes.router)
+        app.include_router(auth_routes.router)
+        app.include_router(profiles_routes.router)
+    else:
+
+        @app.post("/idle")
+        async def idle():
+            await ctx.chat.commit_idle()
+
+        @app.post("/completion")
+        async def completion(payload: dict):
+            pump = await ctx.chat.start_completion_turn(**payload)
+            await asyncio.shield(pump)
+
     for module in PROFILE_ROUTERS:
+        if (
+            worker
+            and settings.hermes_home.name == "work"
+            and module in (memory_routes, openviking_routes)
+        ):
+            continue
         app.include_router(module.router)
+    if worker:
+        return app
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def _api_not_found(rest: str) -> JSONResponse:
@@ -120,8 +144,10 @@ def create_app(settings: Settings) -> FastAPI:
         return JSONResponse({"detail": "Not Found"}, status_code=404)
 
     _mount_spa(app, settings.static_dir)
-    app.add_middleware(ApiGuardMiddleware, secret=settings.session_secret, revoked=ctx.revoked)
+    app.add_middleware(ProfileProxy, contexts=contexts)
     app.add_middleware(ProfilePathMiddleware)
+    app.add_middleware(ApiGuardMiddleware, secret=settings.session_secret, revoked=ctx.revoked)
+
     return app
 
 

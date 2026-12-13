@@ -20,8 +20,8 @@ vi.mock('./transcript/Transcript', () => ({
   ),
 }));
 vi.mock('./ChatComposer', () => ({
-  ChatComposer: ({ draft, onDraftChange, onSend }: { draft: string; onDraftChange: (text: string) => void; onSend: (text: string) => Promise<void> }) => (
-    <><input aria-label="Draft" value={draft} onChange={(event) => onDraftChange(event.target.value)} /><button onClick={() => void onSend(draft).catch(() => {})}>Send</button></>
+  ChatComposer: ({ running, draft, onDraftChange, onSend }: { running: boolean; draft: string; onDraftChange: (text: string) => void; onSend: (text: string) => Promise<void> }) => (
+    <><output>{running ? "busy" : "idle"}</output><input aria-label="Draft" value={draft} onChange={(event) => onDraftChange(event.target.value)} /><button onClick={() => void onSend(draft).catch(() => {})}>Send</button></>
   ),
 }));
 
@@ -402,4 +402,39 @@ describe('conversation stream updates', () => {
     await act(async () => finishRefresh());
     expect(screen.getByTestId('live-turn')).toHaveTextContent('Next response');
   });
+});
+
+it('does not resurrect a completed turn on late POST success', async () => {
+  const { stream } = await mount();
+  let resolve!: (r: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(r => { resolve = r; }));
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'Quick' } });
+  fireEvent.click(screen.getByText('Send'));
+  act(() => stream.emit('started', { operation: 'chat' }));
+  await act(async () => stream.emit('done', {}));
+  await act(async () => resolve(jsonResponse({ status: 'started' })));
+  expect(screen.getByText('idle')).toBeVisible();
+});
+
+it('ignores terminal frames from a replaced stream', async () => {
+  const { stream } = await mount(true);
+  act(() => stream.dispatchEvent(new Event('error')));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
+  await act(async () => Stream.instances[1]!.open(true));
+  refresh.mockClear();
+  await act(async () => stream.emit('done', {}));
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it('keeps queued input gated through history reconciliation', async () => {
+  const { enqueueBusyTurnMessage } = await import('../../lib/busyTurnQueue');
+  enqueueBusyTurnMessage('s1', 'later');
+  const { stream } = await mount(true);
+  let finish!: () => void;
+  refresh.mockImplementationOnce(() => new Promise<void>(r => { finish = r; }));
+  await act(async () => stream.emit('done', {}));
+  const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(posts()).toHaveLength(0);
+  await act(async () => finish());
+  expect(posts()).toHaveLength(1);
 });

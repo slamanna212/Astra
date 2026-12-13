@@ -12,6 +12,14 @@ function turn(overrides: Partial<LiveTurn> = {}): LiveTurn {
 }
 
 describe('LiveTurnRow', () => {
+  it('summarizes task progress in Clean and exposes tool state in Diagnostic', () => {
+    const live = turn({ events: [{ kind: 'tool', data: { event: 'tool.started', name: 'search' } }] });
+    const view = render(<LiveTurnRow context={{ ...context, activityDisplayMode: 'clean' }} turn={live} />, { route: '/chats/s1' });
+    expect(screen.getByLabelText('Task progress')).toHaveTextContent('1 running');
+    expect(screen.queryByRole('button', { name: /search/ })).toBeNull();
+    view.rerender(<LiveTurnRow context={{ ...context, activityDisplayMode: 'diagnostic' }} turn={live} />);
+    expect(screen.getByText('search · running')).toBeVisible();
+  });
   it('announces the current step once instead of every streamed token', () => {
     const events = [{ kind: 'assistant' as const, text: 'Streamed answer' }];
     const view = render(<LiveTurnRow context={context} turn={turn({ answer: 'Streamed answer', events })} />, { route: '/chats/s1' });

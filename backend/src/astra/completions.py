@@ -36,6 +36,7 @@ import asyncio
 import logging
 import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,17 @@ def _claims_session(db_path: Path, session_id: str) -> dict[str, Any] | None:
     return {"id": row[0], "source": row[1] or "", "parent_session_id": row[2] or ""}
 
 
+def _persisted(path: Path, session_id: str, delegation_id: str) -> bool:
+    # A committed notice is also the receipt after a crash between INSERT and ack.
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+        return db.execute(
+            "SELECT 1 FROM messages WHERE session_id=? AND role='user' AND display_kind=? "
+            "AND json_extract(CASE WHEN json_valid(display_metadata) THEN display_metadata END, "
+            "'$.delegation_id')=? LIMIT 1",
+            (session_id, DELIVERY_DISPLAY_KIND, delegation_id),
+        ).fetchone() is not None
+
+
 class CompletionConsumer:
     """Drains Hermes' async-delegation completions into the chat that dispatched them."""
 
@@ -262,8 +274,8 @@ class CompletionConsumer:
             log.warning("async delegation event without a delegation id dropped")
             return False
 
-        chat, session_id = await asyncio.to_thread(self._resolve, evt)
-        if chat is None or not session_id:
+        chat, session_id, path = await asyncio.to_thread(self._resolve, evt)
+        if chat is None or not session_id or path is None:
             # Nobody in this process can show it: settle the row instead of leaving it pending.
             claim = await asyncio.to_thread(_claim, evt)
             if claim is not None:
@@ -284,19 +296,33 @@ class CompletionConsumer:
         if claim is None:
             # Already delivered, or claimed by another consumer (durable replay, second process).
             return False
-        if await asyncio.to_thread(_durable_state, delegation_id) == "delivered":
-            return False
-
-        text = await asyncio.to_thread(_notification_text, evt)
-        if not text:
-            await asyncio.to_thread(_complete, evt, claim)
-            return False
-
-        metadata = display_metadata(evt)
         try:
-            await chat.start_completion_turn(
+            if await asyncio.to_thread(_durable_state, delegation_id) == 'delivered':
+                return False
+            if await asyncio.to_thread(_persisted, path, session_id, delegation_id):
+                await asyncio.to_thread(_complete, evt, claim)
+                return True
+            text = await asyncio.to_thread(_notification_text, evt)
+            if not text:
+                raise ValueError('Empty completion notification')
+            metadata = display_metadata(evt)
+            pump = await chat.start_completion_turn(
                 session_id, text, display_kind=DELIVERY_DISPLAY_KIND, display_metadata=metadata
             )
+            # Don't block the queue behind a long model response. Once the notice
+            # commits, a later provider failure must not duplicate it.
+            while pump is not None and not pump.done():
+                await asyncio.wait([pump], timeout=0.25)
+                if await asyncio.to_thread(_persisted, path, session_id, delegation_id):
+                    break
+            else:
+                if not await asyncio.to_thread(_persisted, path, session_id, delegation_id):
+                    raise RuntimeError('Completion notice not persisted')
+            await asyncio.to_thread(_complete, evt, claim)
+        except asyncio.CancelledError:
+            await asyncio.to_thread(_defer, delegation_id, claim)
+            self._requeue(evt)
+            raise
         except SessionBusy:
             await asyncio.to_thread(_defer, delegation_id, claim)
             self._requeue(evt)
@@ -312,7 +338,6 @@ class CompletionConsumer:
             log.exception("async delegation %s delivery failed; retrying", delegation_id)
             return False
 
-        await asyncio.to_thread(_complete, evt, claim)
         log.info(
             "async delegation %s delivered to session %s (%s)",
             delegation_id, session_id, metadata.get("display_text", ""),
@@ -330,34 +355,33 @@ class CompletionConsumer:
         except Exception:  # pragma: no cover - queue import failure means nothing can drain
             log.exception("could not requeue async delegation event")
 
-    def _resolve(self, evt: dict[str, Any]) -> tuple[ChatManager | None, str]:
-        """Find the chat that should receive this completion.
-
-        The dispatcher's own session id is authoritative; older events may only carry a routing
-        key.  A subagent's own session id resolves up to the nearest conversation that can show
-        a message.
-        """
-        for key in ("parent_session_id", "origin_ui_session_id", "origin_session_id", "session_key"):
-            session_id = str(evt.get(key) or "").strip()
+    def _resolve(self, evt: dict[str, Any]) -> tuple[ChatManager | None, str, Path | None]:
+        # Pin ancestor traversal and persistence verification to one profile.
+        profile = evt.get('origin_profile') or evt.get('profile') or evt.get('profile_name')
+        if profile == 'default':
+            profile = ''
+        for key in ('parent_session_id', 'origin_ui_session_id', 'origin_session_id', 'session_key'):
+            session_id = str(evt.get(key) or '').strip()
             if not session_id:
                 continue
-            for _ in range(_MAX_ANCESTOR_HOPS):
-                chat, db_path = self._find(session_id)
-                if chat is None or db_path is None:
-                    break
-                row = _claims_session(db_path, session_id)
-                if row is None or row["source"] != "subagent" or not row["parent_session_id"]:
-                    return chat, session_id
-                session_id = row["parent_session_id"]
-        return None, ""
-
-    def _find(self, session_id: str) -> tuple[ChatManager | None, Path | None]:
-        """``(chat manager, state.db)`` of the profile whose store owns ``session_id``."""
-        for name, home in self._walk_profiles(session_id):
+            candidates = [(name, home) for name, home in self._walk_profiles(session_id)
+                          if profile is None or name == profile]
+            if not candidates:
+                continue
+            if len(candidates) != 1:
+                break
+            name, home = candidates[0]
             context = self._base if not name else self._contexts.get(name)
-            if context is not None and context.chat is not None:
-                return context.chat, home / "state.db"
-        return None, None
+            path = home / 'state.db'
+            for _ in range(_MAX_ANCESTOR_HOPS):
+                row = _claims_session(path, session_id)
+                if row is None or context is None:
+                    break
+                if row['source'] != 'subagent' or not row['parent_session_id']:
+                    return context.chat, session_id, path
+                session_id = row['parent_session_id']
+            break
+        return None, '', None
 
     def _walk_profiles(self, session_id: str):
         """Yield ``(profile_name, home)`` pairs whose store claims ``session_id``."""
@@ -371,6 +395,8 @@ class CompletionConsumer:
         except Exception:  # pragma: no cover - profile enumeration is optional
             return
         for name in names:
+            if name == "default":
+                continue
             try:
                 home = profile_home(root, name)
             except Exception:

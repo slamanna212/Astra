@@ -42,6 +42,7 @@ describe('Transcript', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(700);
     // jsdom's layout engine always reports 0; a fixed non-zero row height lets the virtualizer

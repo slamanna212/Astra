@@ -21,7 +21,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
 
 MIN_SECRET_LENGTH = 32
-_PATH_VARS = {"HERMES_HOME", "ASTRA_HERMES_SRC", "ASTRA_DATA_DIR", "ASTRA_STATIC_DIR", "ASTRA_WORKSPACE_DIR"}
+_PATH_VARS = {
+    "HERMES_HOME",
+    "ASTRA_HERMES_SRC",
+    "ASTRA_DATA_DIR",
+    "ASTRA_STATIC_DIR",
+    "ASTRA_WORKSPACE_DIR",
+}
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 DEFAULT_WORKSPACE_DIR = "/workspace"
@@ -149,13 +155,13 @@ class Settings:
                 raise ConfigError(f"ASTRA_HERMES_SRC={raw_src!r} is not a directory.")
 
         raw_data = (env.get("ASTRA_DATA_DIR") or "").strip()
-        data_dir = (
-            Path(raw_data).expanduser().resolve() if raw_data else hermes_home / "astra-ui"
-        )
+        data_dir = Path(raw_data).expanduser().resolve() if raw_data else hermes_home / "astra-ui"
 
         raw_static = (env.get("ASTRA_STATIC_DIR") or "").strip()
         static_dir = (
-            Path(raw_static).expanduser().resolve() if raw_static else REPO_DIR / "frontend" / "dist"
+            Path(raw_static).expanduser().resolve()
+            if raw_static
+            else REPO_DIR / "frontend" / "dist"
         )
 
         password_hash = (env.get("ASTRA_PASSWORD_HASH") or "").strip()
@@ -188,17 +194,23 @@ class Settings:
         # tests/dev flows never touch Files at all. Existence is checked lazily per-request.
         raw_workspace = (env.get("ASTRA_WORKSPACE_DIR") or "").strip()
         workspace_dir = (
-            Path(raw_workspace).expanduser().resolve() if raw_workspace else Path(DEFAULT_WORKSPACE_DIR)
+            Path(raw_workspace).expanduser().resolve()
+            if raw_workspace
+            else Path(DEFAULT_WORKSPACE_DIR)
         )
 
-        terminal_enabled = _parse_bool("ASTRA_TERMINAL_ENABLED", env.get("ASTRA_TERMINAL_ENABLED"), False)
+        terminal_enabled = _parse_bool(
+            "ASTRA_TERMINAL_ENABLED", env.get("ASTRA_TERMINAL_ENABLED"), False
+        )
 
         raw_upload_max = (env.get("ASTRA_UPLOAD_MAX_BYTES") or "").strip()
         if raw_upload_max:
             try:
                 upload_max_bytes = int(raw_upload_max)
             except ValueError:
-                raise ConfigError(f"ASTRA_UPLOAD_MAX_BYTES must be an integer, got {raw_upload_max!r}") from None
+                raise ConfigError(
+                    f"ASTRA_UPLOAD_MAX_BYTES must be an integer, got {raw_upload_max!r}"
+                ) from None
             if upload_max_bytes <= 0:
                 raise ConfigError("ASTRA_UPLOAD_MAX_BYTES must be positive")
         else:
@@ -220,8 +232,9 @@ class Settings:
         # Hermes normally keeps these in its own .env on the shared volume.  They
         # are deliberately read here, rather than ever being accepted from HTTP.
         hermes_env = dotenv_values(hermes_home / ".env") if (hermes_home / ".env").is_file() else {}
+
         def ov(name: str, default: str | None = None) -> str | None:
-            return (env.get(f"ASTRA_{name}") or env.get(name) or hermes_env.get(name) or default)
+            return env.get(f"ASTRA_{name}") or env.get(name) or hermes_env.get(name) or default
 
         return cls(
             hermes_home=hermes_home,
@@ -252,7 +265,11 @@ def load_settings(dotenv_path: Path | None = BACKEND_DIR / ".env") -> Settings:
         for key, value in dotenv_values(dotenv_path).items():
             if value is None:
                 continue
-            if key in _PATH_VARS and value.strip() and not Path(value.strip()).expanduser().is_absolute():
+            if (
+                key in _PATH_VARS
+                and value.strip()
+                and not Path(value.strip()).expanduser().is_absolute()
+            ):
                 # Relative paths in .env are relative to the .env file, not the CWD.
                 value = str(dotenv_path.parent / value.strip())
             env[key] = value
@@ -280,29 +297,28 @@ def apply_hermes_src(settings: Settings) -> None:
 
 
 def activate_hermes_home(home: Path) -> None:
-    """Point Hermes at ``home`` for the work about to run in this thread.
-
-    Hermes reads ``os.environ["HERMES_HOME"]`` at runtime (``hermes_constants.get_hermes_home``)
-    and, in two modules, snapshots paths derived from it at *import time*. Switching profiles
-    inside one process therefore needs both an environment update and a patch of those
-    already-imported constants — this is the same approach hermes-webui uses.
-    """
-    home = Path(home)
-    os.environ["HERMES_HOME"] = str(home)
-    _patch_import_time_paths(home)
+    """Legacy ChatManager entry point: never switch a running interpreter's home."""
+    if os.environ.get("HERMES_HOME") != str(home):
+        raise ConfigError("Hermes profile requires a dedicated process")
 
 
-def _patch_import_time_paths(home: Path) -> None:
-    cron_jobs = sys.modules.get("cron.jobs")
-    if cron_jobs is not None:
-        for attr, value in (
-            ("HERMES_DIR", home),
-            ("CRON_DIR", home / "cron"),
-            ("JOBS_FILE", home / "cron" / "jobs.json"),
-            ("OUTPUT_DIR", home / "cron" / "output"),
-        ):
-            if hasattr(cron_jobs, attr):
-                setattr(cron_jobs, attr, value)
-    skills_tool = sys.modules.get("tools.skills_tool")
-    if skills_tool is not None and hasattr(skills_tool, "SKILLS_DIR"):
-        skills_tool.SKILLS_DIR = home / "skills"
+def worker_settings(
+    home: Path,
+    *,
+    hermes_src: Path | None,
+    workspace_dir: Path,
+    upload_max_bytes: int,
+    cron_poll_interval_s: float,
+) -> Settings:
+    return Settings(
+        hermes_home=home,
+        hermes_src=hermes_src,
+        workspace_dir=workspace_dir,
+        data_dir=home / "astra-ui",
+        static_dir=home / "astra-ui/static",
+        upload_max_bytes=upload_max_bytes,
+        cron_poll_interval_s=cron_poll_interval_s,
+        password_hash="",
+        session_secret=b"",
+        cookie_secure=True,
+    )

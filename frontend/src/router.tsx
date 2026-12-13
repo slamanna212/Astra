@@ -6,6 +6,10 @@ import { ProfileGate } from './layout/ProfileGate';
 import { appBase } from './lib/profileScope';
 
 // Route-level code splitting: each area ships in its own chunk.
+const BrowserActivityPage = lazy(() => import('./pages/browser/BrowserActivityPage'));
+const CapabilitiesPage = lazy(() => import('./pages/capabilities/CapabilitiesPage'));
+const DeliverablesPage = lazy(() => import('./pages/deliverables/DeliverablesPage'));
+const TasksPage = lazy(() => import('./pages/tasks/TasksPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const BotsPage = lazy(() => import('./pages/bots/BotsPage'));
 const ChatsPage = lazy(() => import('./pages/chats/ChatsPage'));
@@ -50,6 +54,10 @@ export function createAppRouter() {
             { path: ':sessionId', element: <SessionPane /> },
           ],
         },
+        { path: 'browser-activity', element: <BrowserActivityPage /> },
+        { path: 'capabilities', element: <CapabilitiesPage /> },
+        { path: 'deliverables', element: <DeliverablesPage /> },
+        { path: 'tasks', element: <TasksPage /> },
         { path: 'insights', element: <InsightsPage /> },
         { path: 'files', element: <FilesPage /> },
         { path: 'logs', element: <LogsPage /> },

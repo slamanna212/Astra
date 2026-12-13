@@ -9,8 +9,8 @@ from __future__ import annotations
 import logging
 import os
 
-from astra.config import ConfigError, load_settings
 from astra.app import create_app
+from astra.config import ConfigError, load_settings
 from astra.logging import setup_logging
 
 setup_logging(os.environ.get("ASTRA_LOG_LEVEL", "INFO"))

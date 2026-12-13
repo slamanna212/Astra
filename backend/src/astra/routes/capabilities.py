@@ -1,0 +1,117 @@
+"""Default-worker capabilities. No caller-supplied endpoint, credentials or tool arguments."""
+
+from __future__ import annotations
+
+from contextlib import suppress
+
+import anyio
+from fastapi import APIRouter, HTTPException
+
+from astra.capability_runtime import Registry, identifier
+from astra.chat import _load_chat_config, _profile_name
+from astra.deps import AppContext, Ctx
+from astra.skills_data import list_skills
+
+router = APIRouter(prefix="/api/capabilities", tags=["capabilities"])
+
+
+def _registry(ctx: AppContext) -> Registry:
+    if _profile_name(ctx.settings.hermes_home):
+        raise HTTPException(404, "Default worker only")
+    return vars(ctx).setdefault("_capabilities", Registry(ctx.settings.hermes_home))
+
+
+async def startup(ctx: AppContext):
+    registry = _registry(ctx)
+    config = await anyio.to_thread.run_sync(_load_chat_config, ctx.settings.paths.config_yaml)
+    if config.get("mcp_servers"):
+        try:
+            await anyio.to_thread.run_sync(registry.refresh)
+        except Exception:
+            registry.warning = "MCP discovery failed. Retry when the worker is idle."
+
+
+async def shutdown(ctx: AppContext):
+    with suppress(Exception):
+        await anyio.to_thread.run_sync(_registry(ctx).close)
+
+
+def _section(config, key):
+    value = config.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _inspect(ctx: AppContext, registry: Registry):
+    paths = ctx.settings.paths
+    config = _load_chat_config(paths.config_yaml)
+    memory = _section(config, "memory")
+    sources = []
+    for file, flag in [("USER.md", "user_profile_enabled"), ("MEMORY.md", "memory_enabled")]:
+        path = paths.memories_dir / file
+        if not paths.memories_dir.is_symlink() and not path.is_symlink() and path.is_file():
+            sources.append(file + (" (disabled)" if memory.get(flag) is False else " (present)"))
+    if provider := identifier(memory.get("provider")):
+        sources.append(provider + " (configured)")
+    skills = None
+    with suppress(Exception):
+        skills = sorted(
+            name
+            for s in list_skills(paths.skills_dir, paths.config_yaml)
+            if s.enabled and (name := identifier(s.name))
+        )
+    sessions = []
+    with ctx.chat._cache_lock:
+        for sid, cached in reversed(ctx.chat._agents.items()):
+            agent = cached.agent
+            compressor = getattr(agent, "context_compressor", None)
+            count = getattr(compressor, "compression_count", None)
+            threshold = getattr(compressor, "threshold_tokens", None)
+            sessions.append(
+                {
+                    "id": identifier(sid),
+                    "model": identifier(getattr(agent, "model", None)),
+                    "tools": sorted(
+                        n
+                        for t in getattr(agent, "tools", [])
+                        if isinstance(t, dict)
+                        and (n := identifier(_section(t, "function").get("name")))
+                    ),
+                    "compressions": count if type(count) is int else None,
+                    "threshold": threshold if type(threshold) is int else None,
+                }
+            )
+    enabled = _section(config, "compression").get("enabled")
+    return {
+        **registry.snapshot(),
+        "context": {
+            "profile": "default",
+            "workspace": str(ctx.settings.workspace_dir),
+            "memory": sources,
+            "skills": skills,
+            "model": identifier(_section(config, "model").get("default")),
+            "compression": enabled if type(enabled) is bool else None,
+            "sessions": sessions,
+        },
+    }
+
+
+@router.get("")
+async def capabilities(ctx: Ctx):
+    return await anyio.to_thread.run_sync(_inspect, ctx, _registry(ctx))
+
+
+@router.post("/refresh")
+async def refresh(ctx: Ctx):
+    registry = _registry(ctx)
+    # Serialize against ChatManager turn admission, not just a racy active-turns check.
+    # Hermes refreshes cached agent prefixes itself at the next turn boundary.
+    if ctx.chat._lock.locked():
+        raise HTTPException(409, "Worker busy")
+    async with ctx.chat._lock:
+        if ctx.chat._turns:
+            raise HTTPException(409, "Wait until active turns finish")
+        try:
+            await anyio.to_thread.run_sync(registry.refresh)
+        except Exception:
+            raise HTTPException(503, "MCP discovery unavailable") from None
+    return await capabilities(ctx)

@@ -8,6 +8,9 @@ per-field revisions so a concurrent native write is detected instead of silently
 
 from __future__ import annotations
 
+import contextlib
+from typing import Annotated
+
 import anyio.to_thread
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -153,7 +156,7 @@ async def get_avatar(ctx: Ctx, name: str) -> FileResponse:
 
 
 @router.post("/{name}/avatar", response_model=ProfileDetail)
-async def set_avatar(ctx: Ctx, name: str, file: UploadFile = File(...)) -> ProfileDetail:
+async def set_avatar(ctx: Ctx, name: str, file: Annotated[UploadFile, File()]) -> ProfileDetail:
     home = profile_home(_root(ctx), name)
     blob = await file.read(MAX_AVATAR_BYTES + 1)
     if len(blob) > MAX_AVATAR_BYTES:
@@ -203,10 +206,8 @@ def _ensure_canonical_bot_chat(context) -> tuple[str, bool]:
             db.set_session_hidden(session_id, True)
             db.set_session_pinned(session_id, True)
         except Exception:
-            try:
+            with contextlib.suppress(Exception):
                 db.delete_session(session_id)
-            except Exception:
-                pass
             raise
         return session_id, True
 

@@ -24,6 +24,7 @@ describe('FileBrowser', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(360);
   });
