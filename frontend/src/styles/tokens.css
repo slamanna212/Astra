@@ -66,6 +66,9 @@
   --astra-label-tracking: 0.1em;
 
   --astra-transition: 120ms cubic-bezier(.2,.6,.3,1);
+  --astra-ease: cubic-bezier(.2,.6,.3,1);
+  --astra-enter: 240ms cubic-bezier(.2,.6,.3,1);
+  --astra-card-radius: 10px;  /* step cards and rich cards */
 
   /* ---- app shell chrome: teal regardless of color scheme (header + navbar only).
      A profile's colour overrides these at runtime — see lib/profileChrome.ts. ---- */
@@ -86,6 +89,8 @@
   --astra-bg:            var(--astra-graphite-9);
   --astra-bg-chrome:     var(--astra-graphite-8);
   --astra-surface:       var(--astra-graphite-7);
+  --astra-surface-raised: #1E232A;            /* one step above surface: user bubble, hover on surface, selected chip */
+  --astra-surface-footer: var(--astra-graphite-8); /* card footers, table headers inside a surface */
   --astra-surface-sunk:  #15191E;             /* code blocks, tool-call bodies, zebra rows */
   --astra-border:        var(--astra-graphite-6);
   --astra-border-strong: var(--astra-graphite-4);
@@ -127,6 +132,7 @@
   --astra-accent-border:  rgba(242,200,121,.32);
 
   --astra-selected:      var(--astra-primary-soft);
+  --astra-running-row:   rgba(43,182,196,.05);  /* faint fill on a running step row */
   --astra-hover:         rgba(255,255,255,.04);
   --astra-focus-ring:    0 0 0 3px rgba(43,182,196,.25);
   --astra-code-bg:       #15191E;
@@ -153,6 +159,8 @@
   --astra-bg:            #F4F5F6;
   --astra-bg-chrome:     #FFFFFF;
   --astra-surface:       #FFFFFF;
+  --astra-surface-raised: #EEF0F2;
+  --astra-surface-footer: #F7F8F9;
   --astra-surface-sunk:  #F7F8F9;
   --astra-border:        #E2E4E8;
   --astra-border-strong: #C8CCD2;
@@ -192,6 +200,7 @@
   --astra-accent-border:  #F5D9A0;  /* sand-2 */
 
   --astra-selected:      var(--astra-primary-soft);
+  --astra-running-row:   rgba(15,120,133,.05);
   --astra-hover:         rgba(16,20,24,.035);
   --astra-focus-ring:    0 0 0 3px rgba(15,120,133,.2);
   --astra-code-bg:       #F1F3F5;
@@ -239,6 +248,14 @@ a:hover { text-decoration: underline; }
   background: var(--astra-selected);
   box-shadow: inset 2px 0 0 var(--astra-primary);
 }
+
+/* Running dot: one of the two allowed loops (DESIGN.md §7). */
+@keyframes astraPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.82); }
+}
+.astraPulse { animation: astraPulse 1.6s var(--astra-ease) infinite; }
+@media (prefers-reduced-motion: reduce) { .astraPulse { animation: none; } }
 
 /* Scrollbars — thin, neutral, always present in scrolling panes. */
 * { scrollbar-width: thin; scrollbar-color: var(--astra-graphite-5) transparent; }

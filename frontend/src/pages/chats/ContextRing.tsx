@@ -16,7 +16,7 @@ export function ContextRing({
   const limit = contextLength && contextLength > 0 ? contextLength : FALLBACK_CONTEXT_LENGTH;
   const rawPercent = limit > 0 ? Math.round((Math.max(0, tokens) / limit) * 100) : 0;
   const percent = Math.min(100, rawPercent);
-  const color = percent > 75 ? 'red' : percent > 50 ? 'yellow' : 'teal';
+  const color = percent > 75 ? 'red' : percent > 50 ? 'sand' : 'teal';
   const provenance = estimated ? 'Estimated from the active transcript' : 'Provider-reported prompt usage';
   const fallback = contextLength && contextLength > 0 ? '' : ' (estimated 128K window)';
   const label = `${provenance}: ${formatTokens(tokens)} / ${formatTokens(limit)} tokens, ${rawPercent}% used${fallback}`;

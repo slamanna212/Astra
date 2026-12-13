@@ -24,4 +24,4 @@ Web UI + backend replacing `nesquena/hermes-webui` for a single-user Hermes Agen
 - Introspect columns/signatures; don't assume.
 - Do not make real outbound calls to model providers, OpenViking, or MCP servers without explicit user approval.
 - Git: commits go straight to `main`, authored by the user only. **No `Co-Authored-By` / Claude trailers.** Subagents do not commit; the orchestrator commits after verification.
-- User will do visual design later: build a clean, modern, functional Mantine UI with default theme; don't invest in custom styling.
+- **UI: `DESIGN.md` (repo root) is the binding design language** for every frontend change: shell, colour/status map, type, `components/ui/` kit, chat, rich cards, motion, and the §9 checklist. Visual reference mocks live in `docs/design/`. Build pages from `frontend/src/components/ui/`; status colours only from `frontend/src/lib/status.ts`.

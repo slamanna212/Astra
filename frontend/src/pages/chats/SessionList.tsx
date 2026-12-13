@@ -185,7 +185,7 @@ const SessionRow = memo(function SessionRow({
         {sessionTitle(session)}
       </Text>
       {session.child_count > 0 && (
-        <Badge size="xs" variant="light" color="grape" title={`${session.child_count} sub-agent session(s)`}>
+        <Badge size="xs" variant="light" color="graphite" title={`${session.child_count} sub-agent session(s)`}>
           {session.child_count}
         </Badge>
       )}

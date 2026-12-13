@@ -212,7 +212,7 @@ function BotCard({ profile, active, onEdit }: BotCardProps) {
           )}
           {profile.credentials_ready === false && (
             <Tooltip label="No provider credentials yet — this bot cannot answer until a key is available">
-              <Badge size="xs" variant="light" color="yellow">
+              <Badge size="xs" variant="light" color="sand">
                 no key
               </Badge>
             </Tooltip>

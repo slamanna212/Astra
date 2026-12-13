@@ -1,13 +1,16 @@
-/** Mantine color per session source — each type gets its own hue so they read apart at a glance. */
+/**
+ * Mantine colour per session source. Sources aren't states (DESIGN.md §3.2), so they're neutral
+ * graphite tags; Discord alone keeps its brand blurple so integration chats read apart.
+ */
 export const SOURCE_COLORS: Record<string, string> = {
-  webui: 'green',
-  cli: 'blue',
-  tui: 'orange',
+  webui: 'graphite',
+  cli: 'graphite',
+  tui: 'graphite',
   discord: 'discord',
-  subagent: 'grape',
-  cron: 'teal',
+  subagent: 'graphite',
+  cron: 'graphite',
   // Hermes labels finite `hermes chat -q` / `hermes -z` runs "oneshot" (agent/session_source.py).
-  oneshot: 'gray',
+  oneshot: 'graphite',
 };
 
 /** Display order for the type filter; also the canonical order of a stored selection. */
@@ -41,5 +44,5 @@ export function presetFor(sources: readonly string[]): SourcePreset | null {
 }
 
 export function sourceColor(source: string): string {
-  return SOURCE_COLORS[source] ?? 'gray';
+  return SOURCE_COLORS[source] ?? 'graphite';
 }
