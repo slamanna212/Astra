@@ -24,6 +24,14 @@ def _usage(conn: sqlite3.Connection, schema: Schema) -> dict[str, Metric]:
             "ROUND(AVG(CASE WHEN last_prompt_tokens > 0 THEN last_prompt_tokens END), 1)",
         ),
     }
+    for col in (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "reasoning_tokens",
+    ):
+        fields[col] = (col, f"SUM({col})")
     if not schema.table("sessions"):
         return dict.fromkeys(fields)
     expressions = [sql if schema.has("sessions", col) else "NULL" for col, sql in fields.values()]

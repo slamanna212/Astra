@@ -311,7 +311,10 @@ def evidence(item, mode, urls, budget):
 def pages(args, limit, metrics):
     mode = args["mode"]
     if mode == "canary":
-        hits = discover({"query": "python documentation"}, 5, metrics)
+        try:
+            hits = discover({"query": "python documentation"}, 5, metrics)
+        except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
+            hits = []  # Still test extraction when discovery fails.
         metrics["search_quality"] = int(
             any(
                 urlsplit(x["url"]).hostname == "docs.python.org" and x["matches"] == 2 for x in hits

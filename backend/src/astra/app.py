@@ -86,8 +86,11 @@ def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
             "astra started",
             extra={"version": __version__, "static": settings.static_dir.is_dir()},
         )
+        from astra.telemetry import monitor
+
         try:
-            yield
+            async with monitor(ctx, worker=worker):
+                yield
         finally:
             consumer_task.cancel()
             await asyncio.gather(consumer_task, return_exceptions=True)
