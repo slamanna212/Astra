@@ -15,7 +15,7 @@ export const KNOWN_SOURCES = Object.keys(SOURCE_COLORS);
 
 /** Machine-started sessions, hidden from the default "Chats" view. */
 export const AUTOMATED_SOURCES = ['cron', 'oneshot'];
-export const CHAT_SOURCES = KNOWN_SOURCES.filter((s) => !AUTOMATED_SOURCES.includes(s));
+export const CHAT_SOURCES = KNOWN_SOURCES.filter((s) => s !== 'subagent' && !AUTOMATED_SOURCES.includes(s));
 
 export type SourcePreset = 'chats' | 'automated' | 'all';
 

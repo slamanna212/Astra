@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { apiFetch, buildUrl } from '../../api/client';
 import { currentProfile } from '../../lib/profileScope';
+import { ReviewDiff, type Notes, type ReviewFile } from './ReviewDiff';
 
 const root = '/deliverables';
 const review = `${root}/review`;
@@ -63,37 +64,49 @@ function Artifacts() {
 function Review() {
   const [form, setForm] = useState<Proposal>({repo:'slamanna212/',base:'main',head:'',title:''});
   const [comment, setComment] = useState('');
+  const [intended, setIntended] = useState('');
+  const [deletions, setDeletions] = useState('');
+  const [notes, setNotes] = useState<Notes>({});
+  const paths = (text:string) => text.split('\n').map(path=>path.trim()).filter(Boolean);
+  const message = [comment.trim(), ...Object.entries(notes).filter(([,v])=>v.trim()).map(([name,v])=>`${name} — ${v.trim()}`)].filter(Boolean).join('\n\n');
   const history = useQuery({queryKey:[review], queryFn:()=>apiFetch<Entry[]>(`${review}/history`)});
-  const diff = useMutation({mutationFn:()=>apiFetch<Decision & {diff:string}>(`${review}/diff`,{method:'POST',body:form})});
+  const diff = useMutation({mutationFn:()=>apiFetch<Decision & {files:ReviewFile[];blockers:string[]}>(`${review}/diff`,{method:'POST',body:{...form,intended:paths(intended),deletions:paths(deletions)}})});
   const decide = useMutation({mutationFn:(action:'changes'|'approve')=>{
     const {id,sha,base_sha}=diff.data!;
-    return apiFetch(`${review}/${action}`,{method:'POST',body:{id,sha,base_sha,comment:action==='changes'?comment:undefined}});
-  },onSettled:()=>{diff.reset(); void history.refetch();},onSuccess:()=>setComment('')});
+    return apiFetch(`${review}/${action}`,{method:'POST',body:{id,sha,base_sha,comment:action==='changes'?message:undefined}});
+  },onSuccess:()=>{diff.reset();setNotes({});setComment('');},onSettled:()=>{void history.refetch();}});
+  function invalidate() { diff.reset(); decide.reset(); setComment(''); setNotes({}); }
   const busy = diff.isPending || decide.isPending;
   const labels = {repo:'Repository',base:'Base branch',head:'Head branch',title:'PR title'};
   return <Stack pt="md">
     <Group grow>{(Object.keys(labels) as (keyof Proposal)[]).map(key =>
       <TextInput key={key} label={labels[key]} value={form[key]} disabled={busy} onChange={event=>{
-        setForm({...form,[key]:event.currentTarget.value}); diff.reset(); decide.reset(); setComment('');
+        setForm({...form,[key]:event.currentTarget.value}); invalidate();
       }} />)}</Group>
-    <Button disabled={busy || !Object.values(form).every(v=>v.trim())} onClick={()=>{decide.reset();diff.mutate();}}>Load diff</Button>
+    <Group grow>
+      <Textarea label="Intended paths" description="One per line, including deletions and both sides of renames." disabled={busy} value={intended} onChange={e=>{setIntended(e.currentTarget.value);invalidate();}} />
+      <Textarea label="Expected deletions" description="Repeat only paths to remove, one per line." disabled={busy} value={deletions} onChange={e=>{setDeletions(e.currentTarget.value);invalidate();}} />
+    </Group>
+    <Button disabled={busy || !Object.values(form).every(v=>v.trim())} onClick={()=>{invalidate();diff.mutate();}}>Load diff</Button>
     <Problem error={diff.error ?? decide.error ?? history.error} />
     {diff.data && <Paper p="md" withBorder>
       <Stack>
         <Text style={{overflowWrap:'anywhere'}}>{form.head} @ {diff.data.sha} → {form.base} @ {diff.data.base_sha}</Text>
-        <pre style={{maxHeight:'45vh',overflow:'auto'}}>{diff.data.diff}</pre>
+        {diff.data.blockers.length > 0 && <Alert color="red" title="Approval blocked">{diff.data.blockers.map(reason=><Text key={reason}>{reason}</Text>)}</Alert>}
+        <ReviewDiff key={diff.data.id} files={diff.data.files} notes={notes} update={setNotes} busy={busy} />
         <Textarea label="Change request (saved in Astra)" value={comment} onChange={e=>setComment(e.currentTarget.value)} />
         <Text size="sm">Approval creates a separate branch at this exact commit and opens a PR via Voyager. No merge. Review expires after 15 minutes.</Text>
         <Group>
-          <Button variant="light" disabled={busy || !comment.trim()} onClick={()=>decide.mutate('changes')}>Request changes</Button>
-          <Button disabled={busy || !!comment.trim()} onClick={()=>decide.mutate('approve')}>Approve and create PR</Button>
+          <Button variant="light" disabled={busy || !message || message.length>4000} onClick={()=>decide.mutate('changes')}>Request changes</Button>
+          {message.length>4000 && <Text c="red">Shorten comments to 4,000 characters.</Text>}
+          <Button disabled={busy || !!message || !!diff.data.blockers.length} onClick={()=>decide.mutate('approve')}>Approve and create PR</Button>
         </Group>
       </Stack>
     </Paper>}
     <Title order={3}>Review history</Title>
     {history.data?.map(row => <Paper key={row.id} p="sm" withBorder>
       <Text>{row.proposal.title} · {row.proposal.repo} · {row.sha.slice(0,12)} · {row.status}</Text>
-      {row.comment && <Text>{row.comment}</Text>}
+      {row.comment && <Text style={{whiteSpace:'pre-wrap'}}>{row.comment}</Text>}
       {row.url && <Anchor href={row.url}>View PR</Anchor>}
     </Paper>)}
   </Stack>;

@@ -253,11 +253,11 @@ describe('SessionList', () => {
 
       await screen.findAllByTestId('session-row');
       expect(screen.getByRole('radio', { name: 'Chats' })).toHaveAttribute('aria-checked', 'true');
-      expect(listUrls()[0]!.searchParams.getAll('source')).toEqual(['webui', 'cli', 'tui', 'discord', 'subagent']);
+      expect(listUrls()[0]!.searchParams.getAll('source')).toEqual(['webui', 'cli', 'tui', 'discord']);
 
-      expect(await screen.findByText('4 hidden by type')).toBeInTheDocument();
+      expect(await screen.findByText('6 hidden by type')).toBeInTheDocument();
       const hidden = countUrls().find((u) => u.searchParams.get('status') === 'active');
-      expect(hidden!.searchParams.getAll('source')).toEqual(['cron', 'oneshot']);
+      expect(hidden!.searchParams.getAll('source')).toEqual(['subagent', 'cron', 'oneshot']);
     });
 
     it('switches presets; All sends no source filter and hides nothing', async () => {
@@ -288,7 +288,7 @@ describe('SessionList', () => {
       await user.click(cron);
 
       await waitFor(() =>
-        expect(listUrls().at(-1)!.searchParams.getAll('source')).toEqual(['webui', 'cli', 'tui', 'discord', 'subagent', 'cron']),
+        expect(listUrls().at(-1)!.searchParams.getAll('source')).toEqual(['webui', 'cli', 'tui', 'discord', 'cron']),
       );
       // Menu stays open for further toggles.
       expect(screen.getByRole('menuitemcheckbox', { name: /cron/ })).toHaveAttribute('aria-checked', 'true');

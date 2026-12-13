@@ -113,7 +113,9 @@ approvals = FakeApprovals()
 
 
 @pytest.fixture
-def fake_hermes(monkeypatch):
+def fake_hermes(monkeypatch, base_settings):
+    # Direct manager tests run without create_app's process-level home binding.
+    monkeypatch.setenv("HERMES_HOME", str(base_settings.hermes_home))
     FakeAgent.instances.clear()
     FakeAgent.release.clear()
     FakeAgent.interrupted.clear()
@@ -653,7 +655,7 @@ async def test_subagent_progress_is_structured_and_streamed_text_is_dropped(base
     monkeypatch.setattr(manager, "_emit", lambda _turn, name, data: emitted.append((name, data)))
     identity = {"subagent_id": "sa-1", "goal": "Audit logs", "task_index": 0, "task_count": 2, "tool_count": 0}
     try:
-        manager._tool_callback(turn, "subagent.start", None, "Audit logs", None, **identity)
+        manager._tool_callback(turn, "subagent.start", None, "Audit logs", None, model="worker", **identity)
         manager._tool_callback(turn, "subagent.text", None, "partial tok", None, **identity)
         manager._tool_callback(turn, "subagent.progress", None, "🔀 terminal", None, **identity)
         manager._tool_callback(
@@ -669,7 +671,7 @@ async def test_subagent_progress_is_structured_and_streamed_text_is_dropped(base
 
     assert [name for name, _ in emitted] == ["subagent", "subagent", "subagent"]
     assert emitted[0][1] == {
-        "event": "subagent.start", "preview": "Audit logs", "subagent_id": "sa-1", "goal": "Audit logs",
+        "event": "subagent.start", "model": "worker", "preview": "Audit logs", "subagent_id": "sa-1", "goal": "Audit logs",
         "task_index": 0, "task_count": 2, "tool_count": 0,
     }
     assert emitted[1][1]["tool_name"] == "terminal"

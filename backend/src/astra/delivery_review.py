@@ -1,5 +1,6 @@
 """GitHub compare and PR creation via Voyager. Never follow repository redirects."""
 
+import json
 import re
 import subprocess
 from contextlib import contextmanager
@@ -15,6 +16,21 @@ transport = None
 
 class Proposal(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    intended: list[str] = Field(default_factory=list, max_length=299)
+    deletions: list[str] = Field(default_factory=list, max_length=299)
+
+    @field_validator("intended", "deletions")
+    @classmethod
+    def paths(cls, paths):
+        for path in paths:
+            if (
+                len(path) > 1024
+                or re.search(r"[\x00-\x1f]", path)
+                or any(part in ("", ".", "..") for part in path.split("/"))
+            ):
+                raise ValueError("Expected repository-relative paths")
+        return sorted(set(paths))
+
     repo: str = Field(pattern=r"^slamanna212/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$")
     base: str
     head: str
@@ -88,12 +104,87 @@ def ref(client, branch):
     return sha
 
 
+def parse_lines(file):
+    lines = []
+    old = new = left = right = added = removed = 0
+    for text in (file.get("patch") or "").rstrip("\n").split("\n"):
+        line = {"text": text}
+        hunk = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", text)
+        if hunk and left == right == 0:
+            old, left, new, right = (int(n or 1) for n in hunk.groups())
+        elif text and text[0] in " +-":
+            if text[0] != "+":
+                if left <= 0 or old <= 0:
+                    return []
+                line["old"] = old
+                old += 1
+                left -= 1
+                removed += text[0] == "-"
+            if text[0] != "-":
+                if right <= 0 or new <= 0:
+                    return []
+                line["new"] = new
+                new += 1
+                right -= 1
+                added += text[0] == "+"
+        elif text != r"\ No newline at end of file":
+            return []
+        lines.append(line)
+    if (
+        left
+        or right
+        or not added + removed
+        or (added, removed) != (file["additions"], file["deletions"])
+    ):
+        return []
+    return lines
+
+
+def inspect_diff(p, base, data):
+    blockers = []
+    if (
+        data["base_commit"]["sha"] != base
+        or data["merge_base_commit"]["sha"] != base
+        or data["status"] != "ahead"
+        or data.get("behind_by", 0)
+    ):
+        blockers.append("Stale base: update the head branch and review again")
+    # GitHub compare caps the file list at 300, even with commit pagination.
+    if not 0 < len(data["files"]) < 300:
+        raise HTTPException(409, "Empty or potentially incomplete comparison")
+    files = []
+    actual = set()
+    deleted = set()
+    for file in data["files"]:
+        path = file["filename"]
+        status = file["status"]
+        actual.add(path)
+        previous = None
+        if status == "removed":
+            deleted.add(path)
+        elif status == "renamed":
+            previous = file["previous_filename"]
+            actual.add(previous)
+        elif status not in ("added", "modified"):
+            blockers.append("Unknown change: " + path)
+        lines = parse_lines(file)
+        if not lines:
+            blockers.append("Incomplete or unavailable patch: " + path)
+        files.append({"path": path, "status": status, "previous": previous, "lines": lines})
+    intended = set(p.intended)
+    blockers.extend("Unexpected: " + x for x in sorted(actual - intended))
+    blockers.extend("Missing: " + x for x in sorted(intended - actual))
+    blockers.extend("Unexpected deletion: " + x for x in sorted(deleted - set(p.deletions)))
+    blockers.extend("Missing deletion: " + x for x in sorted(set(p.deletions) - deleted))
+    return files, blockers
+
+
 def compare(p):
     with github(p) as client:
         base = ref(client, p.base)
         head = ref(client, p.head)
         with client.stream(
-            "GET", f"compare/{base}...{head}", headers={"Accept": "application/vnd.github.diff"}
+            "GET", f"compare/{base}...{head}", headers={"Accept": "application/vnd.github+json"}
         ) as result:
             result.raise_for_status()
             data = bytearray()
@@ -101,9 +192,8 @@ def compare(p):
                 data.extend(chunk)
                 if len(data) > 1024 * 1024:
                     raise HTTPException(413, "Diff exceeds 1 MiB")
-            if not data.startswith(b"diff --git "):
-                raise HTTPException(409, "No reviewable diff")
-            return base, head, data.decode()
+            files, blockers = inspect_diff(p, base, json.loads(data))
+            return base, head, files, blockers
 
 
 def create_pr(p, base, head):

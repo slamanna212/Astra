@@ -77,8 +77,12 @@ def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
         # lost silently; see astra.completions for the full story.
         if not worker:
             await capabilities.startup(ctx)
-        if settings.hermes_src is not None and not worker:
-            install_research("default")
+        if settings.hermes_src is not None:
+            from astra.workspace import install_workspace
+
+            await anyio.to_thread.run_sync(lambda: install_workspace(worker=worker))
+            if not worker:
+                install_research("default")
         consumer_task = asyncio.create_task(
             CompletionConsumer(ctx, contexts).run(), name="astra-completions"
         )

@@ -12,6 +12,7 @@ function readStoredSources(): string[] {
     if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string')) return [...DEFAULT_SOURCES];
     // An empty stored selection is a deliberate choice; one that only held since-removed ids is not.
     const known = normalizeSources(parsed);
+    if (known.join() === [...DEFAULT_SOURCES, 'subagent'].join()) return [...DEFAULT_SOURCES];
     return known.length || parsed.length === 0 ? known : [...DEFAULT_SOURCES];
   } catch {
     return [...DEFAULT_SOURCES];

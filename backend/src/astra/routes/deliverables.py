@@ -185,18 +185,18 @@ def reviews(ctx: Ctx):
 @router.post("/review/diff")
 def diff(ctx: Ctx, p: gh.Proposal):
     with reviews(ctx) as db:
-        base, head, text = gh.compare(p)
+        base, head, files, blockers = gh.compare(p)
         key = uuid4().hex
         proposal = p.model_dump_json()
         db.execute(
-            "UPDATE reviews SET status='superseded' WHERE proposal=? AND status='pending'",
-            (proposal,),
+            "UPDATE reviews SET status='superseded' WHERE json_extract(proposal,'$.repo')=? AND json_extract(proposal,'$.base')=? AND json_extract(proposal,'$.head')=? AND status IN ('pending','ready','blocked')",
+            (p.repo, p.base, p.head),
         )
         db.execute(
-            "INSERT INTO reviews(id,proposal,sha,base_sha,status) VALUES(?,?,?,?,'pending')",
-            (key, proposal, head, base),
+            "INSERT INTO reviews(id,proposal,sha,base_sha,status) VALUES(?,?,?,?,?)",
+            (key, proposal, head, base, "blocked" if blockers else "ready"),
         )
-        return {"id": key, "sha": head, "base_sha": base, "diff": text}
+        return {"id": key, "sha": head, "base_sha": base, "files": files, "blockers": blockers}
 
 
 @router.get("/review/history")
@@ -211,8 +211,8 @@ def history(ctx: Ctx):
 def claim(ctx: Ctx, data: Decision, status: str, comment: str | None = None):
     with reviews(ctx) as db:
         cursor = db.execute(
-            """UPDATE reviews SET status=?,comment=? WHERE id=? AND sha=? AND base_sha=? AND status='pending' AND created>unixepoch()-900""",
-            (status, comment, data.id, data.sha, data.base_sha),
+            """UPDATE reviews SET status=?,comment=? WHERE id=? AND sha=? AND base_sha=? AND (status='ready' OR (status='blocked' AND ?='changes requested')) AND created>unixepoch()-900""",
+            (status, comment, data.id, data.sha, data.base_sha, status),
         )
         if not cursor.rowcount:
             raise HTTPException(409, "Review expired or already decided. Reload the diff.")

@@ -269,7 +269,7 @@ function SpecificView({ item, childSessions }: { item: ToolItem; childSessions: 
     case 'delegate_task':
       return (
         <>
-          <SubagentList item={item} childSessions={childSessions} />
+          {item.result === null && !item.subagents.length && !item.arguments && <SubagentList item={item} childSessions={childSessions} />}
           {item.result !== null && <Section label="Result"><PlainOrJson value={item.result} /></Section>}
         </>
       );

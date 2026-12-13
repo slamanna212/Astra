@@ -7,6 +7,8 @@ import { Markdown } from '../../../components/Markdown';
 import { StreamingMarkdown } from '../../../components/StreamingMarkdown';
 import type { ActivityDisplayMode } from '../../../lib/uiPreferences';
 import type { BlockEntry, TurnBlock } from '../../../lib/turnBlocks';
+import { SubagentList } from './SubagentCard';
+import { WorkspaceResults } from '../workspace/Workspace';
 import { ActivityGroup } from './ActivityGroup';
 import { ContentParts } from './ContentParts';
 import { ThinkingBlock } from './LiveBits';
@@ -41,14 +43,19 @@ export function BlockView({
     return <SavedMarkdown sessionId={context.sessionId} text={block.text} />;
   }
   if (block.kind === 'parts') return <ContentParts parts={block.parts} />;
+  const children = block.kind === 'activity' && <>
+    {block.items.map(item => item.kind === 'tool' && item.name === 'delegate_task' && <SubagentList key={item.key} item={item} childSessions={context.childSessions} />)}
+    <WorkspaceResults block={block} />
+  </>;
   if (context.activityDisplayMode === 'clean') {
     if (block.kind === 'thinking') return null;
     const failures = block.items.filter((item) => item.kind === 'tool' && item.status === 'error');
-    return failures.length ? <ActivityGroup block={{ ...block, items: failures }} pendingIsRunning={false} childSessions={context.childSessions} /> : null;
+    return <>{children}{failures.length ? <ActivityGroup block={{ ...block, items: failures }} pendingIsRunning={false} childSessions={context.childSessions} /> : null}</>;
   }
   if (block.kind === 'thinking') return <ThinkingBlock text={block.text} thoughtKey={block.thoughtKey} />;
   return (
     <>
+      {children}
       {context.activityDisplayMode === 'diagnostic' && block.items.map((item) => item.kind === 'tool' && (
         <code key={item.key}>{item.name ?? 'Tool'} · {item.status}{item.duration != null && ` · ${item.duration}s`}</code>
       ))}

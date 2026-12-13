@@ -1,4 +1,4 @@
-import {fireEvent, screen} from '@testing-library/react';
+import {fireEvent, screen, waitFor} from '@testing-library/react';
 import {it, expect, vi, afterEach} from 'vitest';
 import {render,jsonResponse} from '../../test/render';
 import DeliverablesPage from './DeliverablesPage';
@@ -11,9 +11,30 @@ it('shows escaped revision and scoped links',async()=>{
  expect(screen.getByText('Session s1')).toHaveAttribute('href','/chats/s1');
  expect(screen.getByText('Download')).toHaveAttribute('href','/api/profiles/default/deliverables/id/download');
 });
+it('pairs changes, blocks unsafe approval and saves side-specific notes', async () => {
+ const decision = {id:'key',sha:'b'.repeat(40),base_sha:'a'.repeat(40)};
+ const files = [{path:'src/a',status:'modified',lines:[{old:2,text:'-old'},{new:3,text:'+new'}]}];
+ const fetcher = vi.fn(async (url:string,_init?:RequestInit)=>jsonResponse(url.endsWith('/diff')?{...decision,files,blockers:['Unexpected: src/a']}:[]));
+ vi.stubGlobal('fetch',fetcher);
+ render(<DeliverablesPage/>);
+ fireEvent.click(screen.getByText('GitHub review'));
+ for(const [label,value] of [['Repository','slamanna212/demo'],['Head branch','feature'],['PR title','Title'],['Intended paths','other']] as const) fireEvent.change(screen.getByLabelText(label),{target:{value}});
+ fireEvent.click(screen.getByText('Load diff'));
+ expect(await screen.findByText('Unexpected: src/a')).toBeVisible();
+ expect(screen.getByRole('button',{name:'Approve and create PR'})).toBeDisabled();
+ fireEvent.click(screen.getByText('Split'));
+ expect(screen.getByText('-old').closest('tr')).toContainElement(screen.getByText('+new'));
+ fireEvent.click(screen.getByLabelText('Comment on src/a old:2'));
+ fireEvent.change(screen.getByLabelText('src/a old:2'),{target:{value:'Keep this'}});
+ fireEvent.click(screen.getByText('Unified'));
+ expect(screen.getByText('-old').closest('tr')).not.toContainElement(screen.getByText('+new'));
+ fireEvent.click(screen.getByText('Request changes'));
+ await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.endsWith('/changes'))).toBe(true));
+ expect(JSON.parse(String(fetcher.mock.calls.find(([url])=>url.endsWith('/changes'))?.[1]?.body))).toEqual({...decision,comment:'src/a old:2 — Keep this'});
+});
 it('invalidates on edits and submits exact reviewed IDs',async()=>{
  const decision={id:'key',sha:'b'.repeat(40),base_sha:'a'.repeat(40)};
- const fetcher=vi.fn(async(url:string,_init?:RequestInit):Promise<Response>=>jsonResponse(url.endsWith('/diff')?{...decision,diff:'+real'}:url.endsWith('/history') && fetcher.mock.calls.some(([path])=>path.endsWith('/approve'))?[{...decision,proposal:{title:'Title',repo:'demo'},url:'https://github.com/slamanna212/demo/pull/7'}]:[]));
+ const fetcher=vi.fn(async(url:string,_init?:RequestInit):Promise<Response>=>jsonResponse(url.endsWith('/diff')?{...decision,blockers:[],files:[{path:'test',status:'added',lines:[{new:1,text:'+real'}]}]}:url.endsWith('/history') && fetcher.mock.calls.some(([path])=>path.endsWith('/approve'))?[{...decision,proposal:{title:'Title',repo:'demo'},url:'https://github.com/slamanna212/demo/pull/7'}]:[]));
  vi.stubGlobal('fetch',fetcher);
  render(<DeliverablesPage/>);
  fireEvent.click(screen.getByText('GitHub review'));

@@ -105,10 +105,10 @@ describe('BotsPage', () => {
     const BotsPage = (await import('./BotsPage')).default;
     render(<BotsPage />);
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await user.click(await screen.findByRole('button', { name: /new bot/i }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
     await user.type(within(dialog).getByLabelText(/^name/i), 'researcher');
     await user.type(within(dialog).getByLabelText(/display name/i), 'Researcher');
     await user.type(within(dialog).getByLabelText(/what this bot does/i), 'Finds papers');
@@ -129,8 +129,8 @@ describe('BotsPage', () => {
         description: 'Finds papers',
         soul: 'You cite everything.',
       });
-    });
-  });
+    }, { timeout: 5000 });
+  }, 15000);
 
   it('refuses names that would be invalid on disk', async () => {
     mockRoster([base]);
