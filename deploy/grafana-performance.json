@@ -1,0 +1,327 @@
+{
+  "title": "Astra · Performance",
+  "uid": "astra-performance",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "timepicker": {
+    "hidden": true
+  },
+  "description": "Install Grafana Infinity. Set its base URL and allowed host to an HTTPS proxy restricted to GET /api/performance. Have the proxy supply and renew Astra session authentication server-side. Never embed cookies in the dashboard. Select this datasource when importing. Current snapshot only; missing observations display as N/A.",
+  "__inputs": [
+    {
+      "name": "DS_ASTRA",
+      "type": "datasource",
+      "pluginId": "yesoreyeram-infinity-datasource",
+      "pluginName": "Infinity",
+      "label": "Authenticated Astra proxy"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Live turns",
+      "type": "stat",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${DS_ASTRA}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_ASTRA}"
+          },
+          "refId": "A",
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/performance",
+          "url_options": {
+            "method": "GET"
+          },
+          "root_selector": "snapshot",
+          "columns": [
+            {
+              "selector": "active",
+              "text": "Active",
+              "type": "number"
+            },
+            {
+              "selector": "waiting",
+              "text": "Waiting",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "N/A",
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Latest 1,000 finished turns · success excludes cancellations",
+      "type": "stat",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${DS_ASTRA}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_ASTRA}"
+          },
+          "refId": "A",
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/performance",
+          "url_options": {
+            "method": "GET"
+          },
+          "root_selector": "snapshot",
+          "columns": [
+            {
+              "selector": "completed",
+              "text": "Completed",
+              "type": "number"
+            },
+            {
+              "selector": "failed",
+              "text": "Failed",
+              "type": "number"
+            },
+            {
+              "selector": "cancelled",
+              "text": "Cancelled",
+              "type": "number"
+            },
+            {
+              "selector": "success_pct",
+              "text": "Success Pct",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "N/A",
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Success Pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "displayName",
+                "value": "Success"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Completed turn latency · includes waiting time",
+      "type": "stat",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${DS_ASTRA}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_ASTRA}"
+          },
+          "refId": "A",
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/performance",
+          "url_options": {
+            "method": "GET"
+          },
+          "root_selector": "snapshot",
+          "columns": [
+            {
+              "selector": "p50_ms",
+              "text": "P50 Ms",
+              "type": "number"
+            },
+            {
+              "selector": "p95_ms",
+              "text": "P95 Ms",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "N/A",
+          "unit": "ms",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "All sessions · recorded models, main-loop calls and mean latest reported context",
+      "type": "stat",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${DS_ASTRA}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${DS_ASTRA}"
+          },
+          "refId": "A",
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/performance",
+          "url_options": {
+            "method": "GET"
+          },
+          "root_selector": "snapshot",
+          "columns": [
+            {
+              "selector": "models",
+              "text": "Models",
+              "type": "number"
+            },
+            {
+              "selector": "model_calls",
+              "text": "Model Calls",
+              "type": "number"
+            },
+            {
+              "selector": "tool_calls",
+              "text": "Tool Calls",
+              "type": "number"
+            },
+            {
+              "selector": "mean_context_tokens",
+              "text": "Mean Context Tokens",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "N/A",
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    }
+  ]
+}

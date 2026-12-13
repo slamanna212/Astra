@@ -16,10 +16,14 @@ import classes from './Transcript.module.css';
 export interface BlockContext {
   sessionId: string;
   childSessions: ChildSession[];
-  activityDisplayMode: ActivityDisplayMode;
+  activityDisplayMode: ActivityDisplayMode | 'clean' | 'standard' | 'diagnostic';
 }
 
 /** One block of an assistant turn, identical whether it came from the stream or saved history. */
+const SavedMarkdown = memo(function SavedMarkdown({ text, sessionId }: { text: string; sessionId: string }) {
+  return <Markdown sessionId={sessionId}>{text}</Markdown>;
+});
+
 export function BlockView({
   block,
   context,
@@ -34,11 +38,23 @@ export function BlockView({
 }) {
   if (block.kind === 'text') {
     if (streaming) return <StreamingMarkdown text={block.text} sessionId={context.sessionId} />;
-    return <Markdown sessionId={context.sessionId}>{block.text}</Markdown>;
+    return <SavedMarkdown sessionId={context.sessionId} text={block.text} />;
   }
   if (block.kind === 'parts') return <ContentParts parts={block.parts} />;
+  if (context.activityDisplayMode === 'clean') {
+    if (block.kind === 'thinking') return null;
+    const failures = block.items.filter((item) => item.kind === 'tool' && item.status === 'error');
+    return failures.length ? <ActivityGroup block={{ ...block, items: failures }} pendingIsRunning={false} childSessions={context.childSessions} /> : null;
+  }
   if (block.kind === 'thinking') return <ThinkingBlock text={block.text} thoughtKey={block.thoughtKey} />;
-  return <ActivityGroup block={block} pendingIsRunning={pendingIsRunning} childSessions={context.childSessions} />;
+  return (
+    <>
+      {context.activityDisplayMode === 'diagnostic' && block.items.map((item) => item.kind === 'tool' && (
+        <code key={item.key}>{item.name ?? 'Tool'} · {item.status}{item.duration != null && ` · ${item.duration}s`}</code>
+      ))}
+      <ActivityGroup block={block} pendingIsRunning={pendingIsRunning} childSessions={context.childSessions} />
+    </>
+  );
 }
 
 const ENDINGS: Record<string, { label: string; color: string }> = {

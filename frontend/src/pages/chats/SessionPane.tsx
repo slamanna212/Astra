@@ -99,6 +99,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   const [liveTurn, setLiveTurn] = useState<{ sessionId: string; turn: LiveTurn } | null>(null);
   const liveTurnRef = useRef<LiveTurn | null>(null);
   const sendingRef = useRef(false);
+  const sendGeneration = useRef(0);
+  const queueEpoch = useRef(0);
+  const [reconciling, setReconciling] = useState(false);
   const [compaction, setCompaction] = useState<{ phase: 'running' | 'done'; message: string } | null>(null);
   const [turnError, setTurnError] = useState<{ message: string; recoveryAvailable: boolean } | null>(null);
   const [skillCommandState, setSkillCommandState] = useState<{ sessionId: string; items: SkillCommandExchange[] }>({
@@ -121,6 +124,13 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   const drainingQueueRef = useRef<{ sessionId: string; messageId: string } | null>(null);
   const skillCommandIdRef = useRef(0);
   const prefs = useUiPreferences();
+  const [displayMode, setDisplayMode] = useState<'clean' | 'standard' | 'diagnostic'>(() => {
+    try {
+      const saved = localStorage.getItem('astra.chat.displayMode');
+      if (saved === 'clean' || saved === 'standard' || saved === 'diagnostic') return saved;
+    } catch { /* Storage is optional. */ }
+    return prefs.activityDisplayMode === 'transparent_stream' ? 'diagnostic' : 'standard';
+  });
   const queuedMessages = queueState.sessionId === sessionId ? queueState.messages : loadBusyTurnQueue(sessionId);
   const turnStateKnown = turnState.sessionId === sessionId && turnState.known;
   const skillCommands = skillCommandState.sessionId === sessionId ? skillCommandState.items : EMPTY_SKILL_COMMANDS;
@@ -198,6 +208,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           ...(recovered?.streaming ? [{ kind: 'assistant' as const, text: recovered.streaming }] : []),
         ];
     runningRef.current = recovered !== null;
+    sendGeneration.current++;
+    // Reset the previous route’s in-flight send while restoring persisted state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReconciling(false);
     sendingRef.current = false;
     liveTurnRef.current = recovered ? { userText: null, answer: recovered.streaming, reasoning: recovered.reasoning, events: liveEventsRef.current, state: 'reconnecting' } : null;
     setLiveTurn(liveTurnRef.current ? { sessionId, turn: liveTurnRef.current } : null);
@@ -339,6 +353,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     // The sidebar's live dot polls; nudge it on turn transitions so this chat's dot flips now.
     const refreshActive = () => void queryClient.invalidateQueries({ queryKey: queryKeys.chat.active() });
     const terminal = (reconcile = reconcileTurn) => {
+      sendGeneration.current++;
+      sendingRef.current = false;
+      queueEpoch.current++;
+      setReconciling(true);
       flush();
       refreshActive();
       if (liveTurnRef.current) {
@@ -363,6 +381,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       }
       const finishedVersion = turnVersion;
       const retireLiveTurn = () => {
+        setReconciling(false);
         streamingRef.current = '';
         reasoningRef.current = '';
         liveEventsRef.current = [];
@@ -397,7 +416,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     const finish = (event: Event) => {
       if (event instanceof MessageEvent && event.data) {
         const payload = JSON.parse(event.data) as { late_steer?: string | null; tps?: number; output_tokens?: number };
-        if (payload.late_steer) setDraft((value) => value || payload.late_steer || '');
+        if (payload.late_steer) {
+          const late = payload.late_steer;
+          setDraft((value) => value && value !== late ? `${value}\n${late}` : late);
+        }
         setTurnTps(payload.tps !== undefined && payload.output_tokens !== undefined
           ? { tps: payload.tps, outputTokens: payload.output_tokens }
           : null);
@@ -411,6 +433,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       schedulePersist();
     };
     const tracked = (handler: (event: Event) => void) => (event: Event) => {
+      if (disposed || event.currentTarget !== source) return;
       rememberEvent(event);
       handler(event);
     };
@@ -432,6 +455,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         const state = JSON.parse((event as MessageEvent).data) as { running: boolean; recovery_available?: boolean };
         setTurnState({ sessionId, known: true });
         const needsRecovery = reconnecting || recovered !== null || runningRef.current;
+        if (!state.running && sendingRef.current) return;
         observedIdle = !state.running;
         runningRef.current = state.running;
         setRunning(state.running);
@@ -459,6 +483,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       currentSource.addEventListener('started', tracked((event) => {
         refreshActive();
         const payload = JSON.parse((event as MessageEvent).data) as { operation?: string };
+        queueEpoch.current++;
         turnVersion += 1;
         // A missing operation is compatible with older servers, whose turns may rewind history.
         reconcileTurn = payload.operation !== 'chat' || !observedIdle;
@@ -567,6 +592,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       currentSource.addEventListener('done', tracked(finish));
       currentSource.addEventListener('cancel', tracked(finish));
       currentSource.addEventListener('error', (event) => {
+        if (disposed || source !== currentSource) return;
         if (event instanceof MessageEvent && event.data) {
           rememberEvent(event);
           const payload = JSON.parse(event.data) as { message?: string; error_type?: string; recovery_available?: boolean };
@@ -580,6 +606,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         }
         currentSource.close();
         if (disposed || source !== currentSource || retryTimer !== null) return;
+        queueEpoch.current++;
+        source = null;
+        setTurnState({ sessionId, known: false });
         setConnection('reconnecting');
         if (liveTurnRef.current) {
           liveTurnRef.current = { ...liveTurnRef.current, state: 'reconnecting' };
@@ -605,7 +634,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       connect();
     };
     connect();
+    const invalidatePending = () => { queueEpoch.current++; sendGeneration.current++; };
     return () => {
+      invalidatePending();
       disposed = true;
       refreshController.abort();
       source?.close();
@@ -646,6 +677,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
 
   const start = useCallback(async (text: string) => {
     clearChatRecovery(sessionId);
+    const generation = ++sendGeneration.current;
     sendingRef.current = true;
     streamingRef.current = '';
     reasoningRef.current = '';
@@ -663,6 +695,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         reasoning_effort: reasoningEffort,
       });
     } catch (error) {
+      if (generation !== sendGeneration.current) throw error;
       if (liveTurnRef.current?.userText === text && liveTurnRef.current.state === 'sending') {
         liveTurnRef.current = null;
         setLiveTurn(null);
@@ -670,10 +703,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       setTurnError({ message: error instanceof Error ? error.message : 'Could not send message.', recoveryAvailable: false });
       throw error;
     } finally {
-      sendingRef.current = false;
+      if (generation === sendGeneration.current) sendingRef.current = false;
     }
+    if (generation !== sendGeneration.current) return;
     runningRef.current = true;
-    setTurnState({ sessionId, known: true });
     if (liveTurnRef.current?.state === 'sending') {
       liveTurnRef.current = { ...liveTurnRef.current, state: 'running' };
       setLiveTurn({ sessionId, turn: liveTurnRef.current });
@@ -685,13 +718,15 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
 
   useEffect(() => {
     const next = queuedMessages[0];
-    if (!turnStateKnown || running || !next || drainingQueueRef.current?.sessionId === sessionId) return;
+    if (reconciling || sendingRef.current || !turnStateKnown || running || !next || drainingQueueRef.current?.sessionId === sessionId) return;
     drainingQueueRef.current = { sessionId, messageId: next.id };
+    const epoch = queueEpoch.current;
     const sendWhenReleased = async () => {
       for (let attempt = 0; attempt < 4; attempt += 1) {
         try {
+          if (epoch !== queueEpoch.current || runningRef.current || sendingRef.current) return false;
           await start(next.text);
-          return;
+          return true;
         } catch (error) {
           // A terminal SSE frame can reach the browser just before the server releases its
           // active-turn slot. Retry that narrow hand-off race without dropping the queue item.
@@ -701,7 +736,11 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       }
     };
     void sendWhenReleased()
-      .then(() => {
+      .then((sent) => {
+        if (!sent) {
+          setQueueState({ sessionId, messages: loadBusyTurnQueue(sessionId) });
+          return;
+        }
         setQueueState({ sessionId, messages: removeBusyTurnMessage(sessionId, next.id) });
         notifications.show({ color: 'green', message: 'Queued message started' });
       })
@@ -716,7 +755,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           drainingQueueRef.current = null;
         }
       });
-  }, [queuedMessages, running, sessionId, start, turnStateKnown]);
+  }, [queuedMessages, reconciling, running, sessionId, start, turnStateKnown]);
 
   const compact = async (focusTopic: string | null) => {
     clearChatRecovery(sessionId);
@@ -986,6 +1025,17 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
                 </Menu.Item>
                 <Menu.Divider />
               </Box>
+              <Menu.Label>Activity display</Menu.Label>
+              {(['clean', 'standard', 'diagnostic'] as const).map((mode) => (
+                <Menu.Item key={mode} role="menuitemradio" aria-checked={displayMode === mode}
+                  rightSection={displayMode === mode ? '✓' : null}
+                  onClick={() => {
+                    setDisplayMode(mode);
+                    try { localStorage.setItem('astra.chat.displayMode', mode); } catch { /* Session only. */ }
+                  }}>
+                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
+                </Menu.Item>
+              ))}
               <Menu.Label>Conversation</Menu.Label>
               <Menu.Item leftSection={<IconEyeOff size={15} />} onClick={() => patchSession.mutate({ hidden: !s.hidden })}>
                 {s.hidden ? 'Unhide' : 'Hide from list'}
@@ -1058,7 +1108,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
             reasoningEffort={reasoningEffort}
             sessionTokens={s.input_tokens + s.output_tokens}
             sessionCostUsd={s.estimated_cost_usd}
-            activityDisplayMode={prefs.activityDisplayMode}
+            activityDisplayMode={displayMode}
             skillCommands={skillCommands}
             liveTurn={liveTurn?.sessionId === sessionId ? liveTurn.turn : null}
             livePrompts={promptsInTranscript ? livePrompts : null}
@@ -1114,7 +1164,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           </Alert>
         )}
       </Box>
-      <ChatComposer
+      <ChatComposer key={sessionId}
         running={running}
         onSend={start}
         onStop={() => stopChat(sessionId)}

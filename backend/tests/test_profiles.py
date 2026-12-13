@@ -87,7 +87,9 @@ def test_roster_path_guards_and_legacy_surface(gateway, monkeypatch):
     for key in list(os.environ):
         if key.endswith(("_API_KEY", "_API_TOKEN", "_AUTH_TOKEN")):
             monkeypatch.delenv(key)
-    (settings.hermes_home / ".env").write_text("OPENAI_API_KEY=sk-default-secret\n", encoding="utf-8")
+    (settings.hermes_home / ".env").write_text(
+        "OPENAI_API_KEY=sk-default-secret\n", encoding="utf-8"
+    )
 
     assert client.get("/api/bots").status_code == 401
     login(client)
@@ -101,7 +103,11 @@ def test_roster_path_guards_and_legacy_surface(gateway, monkeypatch):
     assert "sk-default-secret" not in response.text
     # Readiness is reported, key material is not.
     assert response.json()["profiles"][0]["credentials_ready"] is True
-    assert [row["title"] for row in response.json()["profiles"][1:]] == ["apikey", "researcher", "writer"]
+    assert [row["title"] for row in response.json()["profiles"][1:]] == [
+        "apikey",
+        "researcher",
+        "writer",
+    ]
 
     assert client.get("/api/bots/escape").status_code == 404
     assert client.get("/api/bots/bare").status_code == 404
@@ -124,8 +130,8 @@ def test_roster_path_guards_and_legacy_surface(gateway, monkeypatch):
     assert scoped.json()["files"]["soul"] == "writer soul"
 
 
-def test_two_profiles_are_served_from_one_process_with_separate_homes(gateway):
-    """One process, one context per bot: each request reads its own home, nothing shared."""
+def test_two_profiles_run_in_distinct_workers(gateway):
+    """The gateway holds only remote handles."""
     client, settings = gateway
     alpha = add_profile(settings, "alpha", soul="alpha soul", model="alpha-model")
     beta = add_profile(settings, "beta", soul="beta soul", model="beta-model")
@@ -134,10 +140,15 @@ def test_two_profiles_are_served_from_one_process_with_separate_homes(gateway):
     first = client.get("/api/profiles/alpha/memory/files")
     second = client.get("/api/profiles/beta/memory/files")
     assert [first.status_code, second.status_code] == [200, 200], [first.text, second.text]
-    assert [first.json()["files"]["soul"], second.json()["files"]["soul"]] == ["alpha soul", "beta soul"]
+    assert [first.json()["files"]["soul"], second.json()["files"]["soul"]] == [
+        "alpha soul",
+        "beta soul",
+    ]
 
     contexts = client.app.state.contexts.loaded()
-    assert set(contexts) == {"alpha", "beta"}
+    assert len({os.getpid(), contexts["alpha"].process.pid, contexts["beta"].process.pid}) == 3
+    assert os.environ["HERMES_HOME"] == str(settings.hermes_home)
+    assert not contexts["alpha"].settings.session_secret
     assert contexts["alpha"].settings.hermes_home == alpha
     assert contexts["beta"].settings.hermes_home == beta
     # Each bot answers with its own model, and the default profile is untouched.
@@ -197,7 +208,12 @@ def test_profile_crud_ui_meta_and_avatar(gateway, monkeypatch):
     assert client.post("/api/bots", json={"name": "default"}, headers=CSRF).status_code == 422
     response = client.post(
         "/api/bots",
-        json={"name": "editor", "title": "Copy Editor", "description": "Edits copy", "soul": "Be precise"},
+        json={
+            "name": "editor",
+            "title": "Copy Editor",
+            "description": "Edits copy",
+            "soul": "Be precise",
+        },
         headers=CSRF,
     )
     assert response.status_code == 201, response.text
@@ -221,7 +237,13 @@ def test_profile_crud_ui_meta_and_avatar(gateway, monkeypatch):
 
     patched = client.patch(
         "/api/bots/editor",
-        json={"hidden": True, "section": "Editorial", "title": "Copy", "model": "m2", "provider": "p2"},
+        json={
+            "hidden": True,
+            "section": "Editorial",
+            "title": "Copy",
+            "model": "m2",
+            "provider": "p2",
+        },
         headers=CSRF,
     )
     assert patched.status_code == 200, patched.text
@@ -229,13 +251,19 @@ def test_profile_crud_ui_meta_and_avatar(gateway, monkeypatch):
     assert patched.json()["section"] == "Editorial"
     assert patched.json()["model"] == "m2"
     meta = yaml.safe_load((home / "profile.yaml").read_text())
-    assert meta["ui_meta"]["hermes-bots"] == {"title": "Copy", "hidden": True, "section": "Editorial"}
+    assert meta["ui_meta"]["hermes-bots"] == {
+        "title": "Copy",
+        "hidden": True,
+        "section": "Editorial",
+    }
     assert meta["_ui_meta_revisions"]["title"] == 2
     assert patched.json()["color"] is None
 
     # The editor re-sends the current model with every save: that is not a re-pin and needs
     # no provider. A new model alone keeps the profile's provider.
-    resent = client.patch("/api/bots/editor", json={"title": "Copy Ed", "model": "m2"}, headers=CSRF)
+    resent = client.patch(
+        "/api/bots/editor", json={"title": "Copy Ed", "model": "m2"}, headers=CSRF
+    )
     assert resent.status_code == 200, resent.text
     assert resent.json()["title"] == "Copy Ed"
     model_only = client.patch("/api/bots/editor", json={"model": "m3"}, headers=CSRF)
@@ -251,12 +279,20 @@ def test_profile_crud_ui_meta_and_avatar(gateway, monkeypatch):
     colored = client.patch("/api/bots/editor", json={"color": "#C9495A"}, headers=CSRF)
     assert colored.status_code == 200, colored.text
     assert colored.json()["color"] == "#c9495a"
-    assert yaml.safe_load((home / "profile.yaml").read_text())["ui_meta"]["hermes-bots"]["color"] == "#c9495a"
+    assert (
+        yaml.safe_load((home / "profile.yaml").read_text())["ui_meta"]["hermes-bots"]["color"]
+        == "#c9495a"
+    )
     for bad_color in ("red", "#fff", "#c9495a; x", "url(#a)"):
-        assert client.patch("/api/bots/editor", json={"color": bad_color}, headers=CSRF).status_code == 422
+        assert (
+            client.patch("/api/bots/editor", json={"color": bad_color}, headers=CSRF).status_code
+            == 422
+        )
     uncolored = client.patch("/api/bots/editor", json={"color": None}, headers=CSRF)
     assert uncolored.json()["color"] is None
-    assert "color" not in yaml.safe_load((home / "profile.yaml").read_text())["ui_meta"]["hermes-bots"]
+    assert (
+        "color" not in yaml.safe_load((home / "profile.yaml").read_text())["ui_meta"]["hermes-bots"]
+    )
 
     upload = client.post(
         "/api/bots/editor/avatar", files={"file": ("a.png", PNG, "image/png")}, headers=CSRF
@@ -323,9 +359,12 @@ def test_canonical_bot_chat_uses_native_title_hidden_pin(tmp_path):
 
         assert client.post("/api/bots/writer/read", headers=CSRF).status_code == 204
         with sqlite3.connect(db_path) as db:
-            assert db.execute(
-                "SELECT last_read_at FROM sessions WHERE id = ?", (session_id,)
-            ).fetchone()[0] is not None
+            assert (
+                db.execute(
+                    "SELECT last_read_at FROM sessions WHERE id = ?", (session_id,)
+                ).fetchone()[0]
+                is not None
+            )
 
         archived = client.patch(
             f"/api/profiles/writer/sessions/{session_id}", json={"archived": True}, headers=CSRF
@@ -339,7 +378,102 @@ def test_canonical_bot_chat_uses_native_title_hidden_pin(tmp_path):
         new_id = fresh.json()["session_id"]
         assert new_id != session_id
         with sqlite3.connect(db_path) as db:
-            old = db.execute("SELECT title, archived FROM sessions WHERE id = ?", (session_id,)).fetchone()
-            new = db.execute("SELECT title, hidden, pinned FROM sessions WHERE id = ?", (new_id,)).fetchone()
+            old = db.execute(
+                "SELECT title, archived FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+            new = db.execute(
+                "SELECT title, hidden, pinned FROM sessions WHERE id = ?", (new_id,)
+            ).fetchone()
         assert old == (None, 1)
         assert new == ("Bot Chat", 1, 1)
+
+
+def test_work_boundary(gateway, monkeypatch):
+    client, settings = gateway
+    home = add_profile(settings, "work", soul="work soul")
+    monkeypatch.setenv("DEFAULT_ONLY_SECRET", "not-for-worker")
+    url = "/api/profiles/work/chat/active"
+    assert client.get(url).status_code == 401
+    login(client)
+    assert client.post("/api/profiles/work/chat/a/send").status_code == 403
+    assert not client.app.state.contexts.loaded()
+    assert client.get(url).json() == {"turns": []}
+    worker = client.app.state.contexts.loaded()["work"]
+    assert worker.socket_path.parent.stat().st_mode & 0o777 == 0o700
+    assert worker.socket_path.stat().st_mode & 0o777 == 0o600
+    env = Path(f"/proc/{worker.process.pid}/environ").read_bytes()
+    assert b"DEFAULT_ONLY_SECRET=" not in env
+    assert f"HERMES_HOME={home}".encode() in env
+    for route in ("memory/files", "openviking/health", "auth/login", "bots"):
+        assert client.get(f"/api/profiles/work/{route}").status_code == 404
+    assert os.environ["HERMES_HOME"] == str(settings.hermes_home)
+
+
+def test_work_preserves_session_store_without_learning():
+    from astra.profile_worker import private_agent
+
+    class Agent:
+        def __init__(self, **kwargs):
+            self.options = kwargs
+
+    store = object()
+    agent = private_agent(Agent)(session_db=store, enabled_toolsets=["memory"])
+    assert agent.options["session_db"] is store
+    assert agent.options["skip_memory"] and agent.options["skip_background_review"]
+    assert {"memory", "skills", "openviking"} <= set(agent.options["disabled_toolsets"])
+
+
+def test_work_sse_disconnect_and_history(tmp_path):
+    import asyncio
+
+    from astra.app import create_app
+
+    if not HERMES_AVAILABLE:
+        pytest.skip("Hermes source tree not available")
+    settings = make_settings(tmp_path, hermes_src=HERMES_SRC)
+    add_profile(settings, "work", soul="work soul")
+    with TestClient(create_app(settings)) as client:
+        login(client)
+        sid = client.post("/api/bots/work/bot-chat", headers=CSRF).json()["session_id"]
+        path = f"/api/profiles/work/chat/{sid}/stream"
+        cookie = client.build_request("GET", path).headers["cookie"].encode()
+
+        async def stream():
+            disconnected = asyncio.Event()
+            body = bytearray()
+            first = True
+
+            async def receive():
+                nonlocal first
+                if first:
+                    first = False
+                    return {"type": "http.request", "body": b""}
+                await disconnected.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    assert message["status"] == 200
+                    assert dict(message["headers"])[b"content-type"].startswith(
+                        b"text/event-stream"
+                    )
+                else:
+                    body.extend(message["body"])
+                    if b"event: state" in body:
+                        disconnected.set()
+
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "path": path,
+                "query_string": b"after_seq=0",
+                "headers": [(b"cookie", cookie), (b"last-event-id", b"0")],
+            }
+            async with asyncio.timeout(8):
+                await client.app(scope, receive, send)
+            assert b": connected" in body and b"event: state" in body
+
+        client.portal.call(stream)
+        assert client.get(f"/api/profiles/work/sessions/{sid}").status_code == 200
+        worker = client.app.state.contexts.loaded()["work"]
+    assert worker.process.poll() is not None and not worker.socket_path.exists()

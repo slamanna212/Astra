@@ -23,7 +23,6 @@ import { queryKeys } from '../../../api/queryKeys';
 import type { SkillCommandExchange } from '../../../lib/skillSlashCommand';
 import { buildToolResultIndex } from '../../../lib/transcript';
 import { scrollBehavior } from '../../../lib/motion';
-import type { ActivityDisplayMode } from '../../../lib/uiPreferences';
 import { buildTranscriptEntries, type ActivityBlock, type TranscriptEntry } from '../../../lib/turnBlocks';
 import { MessageRow } from './MessageRow';
 import { isLiveAnswerCanonical, type LiveTurn } from '../../../lib/liveTurn';
@@ -78,7 +77,7 @@ export const Transcript = memo(function Transcript({
   reasoningEffort?: ReasoningEffort | null;
   sessionTokens?: number;
   sessionCostUsd?: number | null;
-  activityDisplayMode?: ActivityDisplayMode;
+  activityDisplayMode?: BlockContext['activityDisplayMode'];
   skillCommands?: SkillCommandExchange[];
   liveTurn?: LiveTurn | null;
   /** Clarify/approval cards for the live turn, rendered where the turn paused. */
@@ -223,7 +222,10 @@ export const Transcript = memo(function Transcript({
 
   // Intent to read back up is taken from the input itself, before the viewport moves, so no anchor
   // can land between the gesture and the scroll event it produces.
-  const releaseFollow = useCallback(() => setFollowing(false), []);
+  const releaseFollow = useCallback(() => {
+    followingRef.current = false;
+    setFollowing(false);
+  }, []);
 
   const onWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (event.deltaY < 0) releaseFollow();
@@ -264,6 +266,8 @@ export const Transcript = memo(function Transcript({
     if (followedSessionRef.current === sessionId) return;
     followedSessionRef.current = sessionId;
     anchoredScrollTopRef.current = null;
+    touchingRef.current = false;
+    settleUntilRef.current = 0;
     setFollowing(true);
   }, [sessionId]);
 

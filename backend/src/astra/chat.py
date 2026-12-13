@@ -9,6 +9,7 @@ all browser subscribers for that session.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import json
@@ -19,10 +20,11 @@ import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import anyio.to_thread
 import yaml
@@ -36,6 +38,7 @@ from astra.hermes_bridge import (
     resolve_runtime_provider,
     session_db_class,
 )
+from astra.turn_store import Operation, Status, Task, Tasks, TurnStore
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +70,8 @@ class ChatEvent:
     name: str
     data: dict[str, Any]
     seq: int = 0
+    turn_id: str = ""
+    status: Status = "running"
 
 
 @dataclass(slots=True)
@@ -102,7 +107,21 @@ class Turn:
     started_at: float = field(default_factory=time.monotonic)
     start_output_tokens: int = 0
     recent_delta_times: deque[float] = field(default_factory=lambda: deque(maxlen=64))
-    operation: str = "chat"
+    operation: Operation = "chat"
+    turn_id: str = field(default_factory=lambda: uuid4().hex)
+    future: Future | None = None
+    terminal: ChatEvent | None = None
+    status: Status = 'queued'
+    created: float = field(default_factory=time.time)
+    elapsed: float | None = None
+    seq: int = 0
+
+    def snapshot(self) -> Task:
+        elapsed = self.elapsed if self.elapsed is not None else time.monotonic() - self.started_at
+        return Task(turn_id=self.turn_id, session_id=self.session_id, operation=self.operation,
+                    status=self.status, started_at=self.created, seq=self.seq,
+                    ended_at=None if self.elapsed is None else self.created + elapsed,
+                    duration_ms=int(elapsed * 1000))
     # Set for a turn started by a background completion rather than the composer: the persisted
     # user row is a notice card (``display_kind``), not a message the user typed.
     user_display_kind: str | None = None
@@ -223,10 +242,17 @@ class ChatManager:
     def __init__(self, settings: Settings, *, max_workers: int = 4, max_cached_agents: int = 16) -> None:
         self._settings = settings
         self._profile_name = _profile_name(settings.hermes_home)
+        directory = getattr(settings, 'data_dir', settings.hermes_home / 'astra-ui')
+        if directory == settings.hermes_home / 'astra-ui':
+            directory = Path.home() / '.local/state/astra/tasks'
+        profile = hashlib.sha256(str(settings.hermes_home).encode()).hexdigest()[:16]
+        self._store = TurnStore(directory / f'turns-{profile}.sqlite3')
+        self._saving: dict[str, Task] = {}
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="astra-agent")
         self._turns: dict[str, Turn] = {}
         self._subscribers: dict[str, set[asyncio.Queue[ChatEvent]]] = {}
         self._event_seq: dict[str, int] = {}
+        self._last: OrderedDict[str, ChatEvent] = OrderedDict()
         self._seq_lock = threading.Lock()
         self._agents: OrderedDict[str, CachedAgent] = OrderedDict()
         self._cache_lock = threading.Lock()
@@ -246,17 +272,27 @@ class ChatManager:
                 *(anyio.to_thread.run_sync(turn.done.wait, 10.0) for turn in turns),
                 return_exceptions=True,
             )
+        await asyncio.gather(*(turn.pump for turn in turns if turn.pump and turn.done.is_set()), return_exceptions=True)
         # Memory extraction is a blocking Hermes operation. Keep it off the event loop, but
         # wait during orderly shutdown so the durable session boundary is not silently lost.
         with self._cache_lock:
-            cached_agents = list(self._agents.values())
-            self._agents.clear()
+            cached_agents = [self._agents.pop(key) for key in list(self._agents) if key not in self._turns]
         loop = asyncio.get_running_loop()
         await asyncio.gather(
             *(loop.run_in_executor(self._executor, self._commit_and_close, cached) for cached in cached_agents),
             return_exceptions=True,
         )
         self._executor.shutdown(wait=False, cancel_futures=False)
+
+    async def tasks(self, limit: int = 100) -> Tasks:
+        with self._seq_lock:
+            rows = [turn.snapshot() for turn in self._turns.values()]
+        history = {row.turn_id: row for row in rows if row.ended_at is not None}
+        history.update(self._saving)
+        for row in await asyncio.to_thread(self._store.history, limit):
+            history[row.turn_id] = row
+        return Tasks(active=[row for row in rows if row.ended_at is None],
+                     history=sorted(history.values(), key=lambda task: task.ended_at or 0, reverse=True)[:limit])
 
     async def is_running(self, session_id: str) -> bool:
         async with self._lock:
@@ -339,11 +375,7 @@ class ChatManager:
                 provider=provider,
                 reasoning_effort=reasoning_effort,
             )
-            self._turns[session_id] = turn
-            turn.pump = asyncio.create_task(self._pump(turn), name=f"chat-pump-{session_id[:12]}")
-            self._emit(turn, "started", {"running": True, "operation": "chat"})
-        loop = asyncio.get_running_loop()
-        loop.run_in_executor(self._executor, self._run_turn, turn)
+            self._submit(turn)
 
     async def start_completion_turn(
         self,
@@ -354,7 +386,7 @@ class ChatManager:
         display_metadata: dict[str, Any] | None = None,
         model: str | None = None,
         provider: str | None = None,
-    ) -> None:
+    ) -> asyncio.Task[None]:
         """Start a turn whose trigger is a background completion, not a typed message.
 
         The persisted user row carries ``display_kind``/``display_metadata`` so the transcript
@@ -378,10 +410,9 @@ class ChatManager:
                 user_display_kind=display_kind,
                 user_display_metadata=display_metadata,
             )
-            self._turns[session_id] = turn
-            turn.pump = asyncio.create_task(self._pump(turn), name=f"chat-pump-{session_id[:12]}")
-            self._emit(turn, "started", {"running": True, "operation": "notification"})
-        asyncio.get_running_loop().run_in_executor(self._executor, self._run_turn, turn)
+            self._submit(turn)
+            assert turn.pump is not None
+            return turn.pump
 
     async def start_compaction(
         self,
@@ -404,10 +435,7 @@ class ChatManager:
                 provider=provider,
                 operation="compact",
             )
-            self._turns[session_id] = turn
-            turn.pump = asyncio.create_task(self._pump(turn), name=f"chat-pump-{session_id[:12]}")
-            self._emit(turn, "started", {"running": True, "operation": "compact"})
-        asyncio.get_running_loop().run_in_executor(self._executor, self._run_compaction, turn)
+            self._submit(turn)
 
     async def start_after_prepare(
         self,
@@ -418,32 +446,57 @@ class ChatManager:
         provider: str | None,
         reasoning_effort: str | None = None,
     ) -> None:
-        """Reserve a session, mutate its transcript, then start the replacement turn.
-
-        Holding the service lock across ``prepare`` prevents another browser request from
-        starting a turn in the small gap between a regenerate rewind and its replacement.
-        Hermes' write-side lease checks still protect against other processes.
-        """
-        if self._closed:
-            raise ChatError("chat service is shutting down")
+        # Keep the reservation even if the HTTP client disconnects mid-rewind.
         async with self._lock:
             if session_id in self._turns:
-                raise SessionBusy("a turn is already running for this session")
-            loop = asyncio.get_running_loop()
-            message = (await loop.run_in_executor(self._executor, prepare)).strip()
-            if not message:
-                raise ChatError("message must not be empty")
-            turn = Turn(
-                session_id=session_id,
-                message=message,
-                model=model,
-                provider=provider,
-                reasoning_effort=reasoning_effort,
-            )
-            self._turns[session_id] = turn
-            turn.pump = asyncio.create_task(self._pump(turn), name=f"chat-pump-{session_id[:12]}")
-            self._emit(turn, "started", {"running": True, "operation": "regenerate"})
-        loop.run_in_executor(self._executor, self._run_turn, turn)
+                raise SessionBusy('a turn is already running for this session')
+            turn = Turn(session_id, '', model, provider, reasoning_effort, operation='regenerate')
+            ready: Future[None] = Future()
+            self._submit(turn, prepare, ready)
+        try:
+            await asyncio.shield(asyncio.wrap_future(ready))
+        except Exception:
+            await asyncio.shield(turn.pump)
+            raise
+
+    def _submit(self, turn: Turn, prepare: Callable[[], str] | None = None,
+                ready: Future[None] | None = None) -> None:
+        if self._closed:
+            raise ChatError('chat service is shutting down')
+        with self._cache_lock:
+            self._turns[turn.session_id] = turn
+        turn.pump = asyncio.create_task(self._pump(turn), name=f'chat-pump-{turn.session_id[:12]}')
+        self._emit(turn, 'started', {'running': True, 'operation': turn.operation})
+
+        def execute() -> None:
+            turn.status = 'running'
+            if prepare is not None and ready is not None:
+                turn.message = prepare().strip()
+                if not turn.message:
+                    raise ChatError('message must not be empty')
+                ready.set_result(None)
+            if turn.cancel.is_set():
+                self._emit(turn, 'cancel', {'reason': 'Cancelled by user'})
+                turn.done.set()
+            elif turn.operation == 'compact':
+                self._run_compaction(turn)
+            else:
+                self._run_turn(turn)
+
+        def failed(future: Future) -> None:
+            if future.cancelled():
+                error = ChatError('Cancelled by user')
+                self._emit(turn, 'cancel', {'reason': str(error)})
+            elif (error := future.exception()) is not None:
+                self._emit(turn, 'error', {'message': 'Turn failed to start'})
+            else:
+                return
+            turn.done.set()
+            if ready is not None and not ready.done():
+                ready.set_exception(error)
+
+        turn.future = self._executor.submit(execute)
+        turn.future.add_done_callback(failed)
 
     async def subscribe(self, session_id: str, *, after_seq: int = 0) -> tuple[asyncio.Queue[ChatEvent], bool]:
         async with self._lock:
@@ -459,6 +512,8 @@ class ChatManager:
                 for event in turn.recent:
                     if event.seq > after_seq:
                         subscriber.put_nowait(event)
+            elif after_seq and (last := self._last.get(session_id)) and last.seq > after_seq:
+                subscriber.put_nowait(last)
             self._subscribers.setdefault(session_id, set()).add(subscriber)
             return subscriber, turn is not None
 
@@ -480,6 +535,8 @@ class ChatManager:
 
     def stop_now(self, turn: Turn) -> None:
         turn.cancel.set()
+        if turn.future and turn.future.cancel():
+            return
         with turn.lock:
             agent = turn.agent
         if agent is not None:
@@ -573,13 +630,49 @@ class ChatManager:
                             self._subscribers.get(turn.session_id, set()).discard(subscriber)
                             break
         async with self._lock:
-            self._turns.pop(turn.session_id, None)
+            with self._cache_lock:
+                self._turns.pop(turn.session_id, None)
+            if turn.terminal:
+                self._last[turn.session_id] = turn.terminal
+                self._last.move_to_end(turn.session_id)
+                if len(self._last) > 256:
+                    self._last.popitem(last=False)
+
+        if turn.terminal:
+            self._saving[turn.turn_id] = turn.snapshot()
+            try:
+                await asyncio.to_thread(self._store.save, self._saving[turn.turn_id])
+            except Exception:
+                log.exception('Could not save task summary')
+            finally:
+                self._saving.pop(turn.turn_id, None)
+        for cached in self._trim_idle():
+            await asyncio.to_thread(self._commit_and_close, cached)
+
+    def _trim_idle(self) -> list[CachedAgent]:
+        # Allow temporary overflow when all agents are busy. Retry on pump exit.
+        with self._cache_lock:
+            excess = max(0, len(self._agents) - self._max_cached_agents)
+            idle = [sid for sid in self._agents if sid not in self._turns]
+            return [self._agents.pop(sid) for sid in idle[:excess]]
 
     def _emit(self, turn: Turn, name: str, data: dict[str, Any]) -> None:
         with self._seq_lock:
+            if turn.terminal is not None:
+                return
             seq = self._event_seq.get(turn.session_id, 0) + 1
             self._event_seq[turn.session_id] = seq
-        turn.events.put(ChatEvent(name, data, seq))
+            turn.seq = seq
+            if name in ('clarify', 'approval'):
+                turn.status = 'waiting'
+            elif name in ('clarify_resolved', 'approval_resolved'):
+                turn.status = 'running'
+            event = ChatEvent(name, data, seq, turn.turn_id, {"cancel":"cancelled", "error":"failed", "done":"completed"}.get(name, turn.status))
+            if name in {"cancel", "error", "done"}:
+                turn.terminal = event
+                turn.elapsed = time.monotonic() - turn.started_at
+                turn.status = {'cancel': 'cancelled', 'error': 'failed', 'done': 'completed'}[name]
+            turn.events.put(event)
 
     def _wire_agent_callbacks(self, agent: Any, turn: Turn, *, interim_messages: bool = True) -> None:
         callbacks = {
@@ -706,6 +799,8 @@ class ChatManager:
             turn.session_db = cached.session_db
             return agent
         if cached is not None:
+            with self._cache_lock:
+                self._agents.pop(turn.session_id, None)
             self._commit_and_close(cached)
         session_db = session_db_class()(self._settings.paths.state_db)
         agent_kwargs = {
@@ -731,15 +826,12 @@ class ChatManager:
         }
         agent = agent_class()(**_supported(agent_class().__init__, agent_kwargs))
         self._wire_agent_callbacks(agent, turn, interim_messages=interim_messages)
-        evicted: CachedAgent | None = None
         with self._cache_lock:
             self._agents[turn.session_id] = CachedAgent(
                 session_id=turn.session_id, signature=signature, agent=agent, session_db=session_db
             )
             self._agents.move_to_end(turn.session_id)
-            if len(self._agents) > self._max_cached_agents:
-                _, evicted = self._agents.popitem(last=False)
-        if evicted is not None:
+        for evicted in self._trim_idle():
             self._commit_and_close(evicted)
         turn.session_db = session_db
         return agent
@@ -753,6 +845,9 @@ class ChatManager:
             agent = self._build_agent(turn)
             with turn.lock:
                 turn.agent = agent
+            if turn.cancel.is_set():
+                self._emit(turn, "cancel", {"reason": "Cancelled by user"})
+                return
             turn.start_output_tokens = getattr(agent, "session_completion_tokens", 0) or 0
             self._register_approvals(turn)
             self._emit_phase(turn, "history", "Loading conversation")
@@ -767,7 +862,9 @@ class ChatManager:
                  "persist_user_display_kind": turn.user_display_kind,
                  "persist_user_display_metadata": turn.user_display_metadata},
             )
-            result = agent.run_conversation(**run_kwargs)
+            from astra.browser_activity import browser_turn
+            with browser_turn(self._settings.hermes_home, turn):
+                result = agent.run_conversation(**run_kwargs)
             with turn.lock:
                 turn.accepting_steers = False
                 late_steer = self._drain_late_steer(agent)
@@ -1044,10 +1141,8 @@ class ChatManager:
         if tool_args is not None:
             payload["arguments"] = _json_safe_preview(tool_args)
         if "duration" in kwargs:
-            try:
+            with contextlib.suppress(TypeError, ValueError):
                 payload["duration"] = round(float(kwargs["duration"]), 3)
-            except (TypeError, ValueError):
-                pass
         if "is_error" in kwargs:
             payload["is_error"] = bool(kwargs["is_error"])
         if kwargs.get("result") is not None:

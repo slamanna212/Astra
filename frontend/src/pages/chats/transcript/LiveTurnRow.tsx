@@ -16,6 +16,20 @@ function mergeLeading(blocks: TurnBlock[], leading: ActivityBlock | null): TurnB
   return [leading, ...blocks];
 }
 
+function TaskProgress({ blocks }: { blocks: TurnBlock[] }) {
+  const tools = blocks.flatMap((block) => block.kind === 'activity'
+    ? block.items.filter((item) => item.kind === 'tool') : []);
+  if (!tools.length) return null;
+  const done = tools.filter((item) => item.status === 'done').length;
+  const failed = tools.filter((item) => item.status === 'error').length;
+  const running = tools.length - done - failed;
+  return (
+    <Text size="xs" c="dimmed" aria-label="Task progress">
+      {done} of {tools.length} steps complete{running > 0 && ` · ${running} running`}{failed > 0 && ` · ${failed} failed`}
+    </Text>
+  );
+}
+
 export function LiveTurnRow({
   turn,
   context,
@@ -65,7 +79,8 @@ export function LiveTurnRow({
           {turn.state === 'failed' && blocks.length === 0 && (
             <Text size="sm" c="dimmed">Response could not be completed.</Text>
           )}
-          {prompts}
+          <TaskProgress blocks={blocks} />
+        {prompts}
           <LiveStatusLine status={status} startedAt={turn.startedAt} />
           {turn.state === 'unreconciled' && onRetry && (
             <Group gap="xs">

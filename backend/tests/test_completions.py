@@ -22,6 +22,7 @@ from astra.completions import CompletionConsumer
 
 @dataclass
 class FakeChat:
+    db_path: Path | None = None
     busy: bool = False
     failure: Exception | None = None
     started: list[tuple[str, str, dict[str, Any]]] | None = None
@@ -34,6 +35,10 @@ class FakeChat:
             raise self.failure
         self.started = self.started or []
         self.started.append((session_id, message, kwargs))
+        if self.db_path:
+            import json
+            with sqlite3.connect(self.db_path) as db:
+                db.execute('INSERT INTO messages VALUES (?,?,?,?)', (session_id, 'user', kwargs['display_kind'], json.dumps(kwargs['display_metadata'])))
 
 
 def _db(path: Path, rows: list[tuple[str, str, str]]) -> Path:
@@ -43,6 +48,7 @@ def _db(path: Path, rows: list[tuple[str, str, str]]) -> Path:
             "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT DEFAULT '', parent_session_id TEXT DEFAULT '')"
         )
         conn.executemany("INSERT INTO sessions (id, source, parent_session_id) VALUES (?, ?, ?)", rows)
+        conn.execute("CREATE TABLE messages(session_id,role,display_kind,display_metadata)")
         conn.commit()
     finally:
         conn.close()
@@ -53,6 +59,7 @@ def _consumer(tmp_path: Path, chat: FakeChat, *, sessions: list[tuple[str, str, 
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     _db(home / "state.db", sessions if sessions is not None else [("sess-1", "", "")])
+    chat.db_path = home / "state.db"
     settings = SimpleNamespace(hermes_home=home)
     base = SimpleNamespace(settings=settings, chat=chat)
     return CompletionConsumer(base, SimpleNamespace(get=lambda name: base), startup_delay=0.0)
@@ -280,3 +287,27 @@ def test_session_context_binds_the_capability_honestly(tmp_path: Path, monkeypat
         assert context.get_session_env("HERMES_SESSION_KEY") == "s1"
     finally:
         manager._clear_session_context(tokens)
+
+
+@pytest.mark.anyio
+async def test_persistence_before_ack_and_profile_replay(tmp_path, monkeypatch):
+    chat = FakeChat()
+    consumer = _consumer(tmp_path, chat)
+    profile = tmp_path / 'home/profiles/work'
+    profile.mkdir(parents=True)
+    other = FakeChat()
+    _consumer_db = _db(profile / 'state.db', [('sess-1', '', '')])
+    consumer._contexts = SimpleNamespace(get=lambda name: SimpleNamespace(chat=other))
+    calls = []
+    monkeypatch.setattr(completions, '_claim', lambda evt: 'claim')
+    monkeypatch.setattr(completions, '_complete', lambda *args: calls.append('ack'))
+    monkeypatch.setattr(completions, '_release', lambda *args: calls.append('release'))
+    monkeypatch.setattr(consumer, '_requeue', lambda evt: calls.append('retry'))
+    event = _event(profile='work')
+    assert not await consumer.deliver(event)
+    assert calls == ['release', 'retry']
+    assert chat.started is None and len(other.started) == 1
+    with sqlite3.connect(_consumer_db) as db:
+        db.execute('INSERT INTO messages VALUES (?,?,?,?)', ('sess-1','user', completions.DELIVERY_DISPLAY_KIND, '{"delegation_id":"deleg_test"}'))
+    await consumer.deliver(event)
+    assert calls[-1] == 'ack' and len(other.started) == 1

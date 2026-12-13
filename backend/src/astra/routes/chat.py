@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from astra.chat import (
@@ -32,11 +33,17 @@ from astra.models import (
     ChatTurnStarted,
 )
 from astra.routes.sessions import _with_session_db
+from astra.turn_store import Tasks
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
+router = APIRouter(prefix="/api", tags=["chat"])
 
 
-@router.get("/active", response_model=ChatActive)
+@router.get('/tasks')
+async def tasks(ctx: Ctx, limit: int = Query(100, ge=1, le=1000)) -> Tasks:
+    return await ctx.chat.tasks(limit)
+
+
+@router.get("/chat/active", response_model=ChatActive)
 async def active(ctx: Ctx) -> ChatActive:
     """In-memory snapshot of running turns for the chat list's live indicators."""
     return ChatActive(
@@ -47,7 +54,7 @@ async def active(ctx: Ctx) -> ChatActive:
     )
 
 
-@router.get("/{session_id}/state", response_model=ChatState)
+@router.get("/chat/{session_id}/state", response_model=ChatState)
 async def state(session_id: str, ctx: Ctx) -> ChatState:
     exists = await ctx.db.run(
         lambda conn: conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is not None
@@ -60,7 +67,7 @@ async def state(session_id: str, ctx: Ctx) -> ChatState:
     )
 
 
-@router.get("/{session_id}/options", response_model=ChatOptions)
+@router.get("/chat/{session_id}/options", response_model=ChatOptions)
 async def options(session_id: str, ctx: Ctx) -> ChatOptions:
     config = await asyncio.to_thread(_load_chat_config, ctx.settings.paths.config_yaml)
     model_config = config.get("model") if isinstance(config.get("model"), dict) else {}
@@ -74,15 +81,13 @@ async def options(session_id: str, ctx: Ctx) -> ChatOptions:
         # `sessions.model` only keeps the first accounted route; the latest main-loop route
         # (task = '') lives in session_model_usage, which older state.db files may lack.
         last_route = None
-        try:
+        with contextlib.suppress(sqlite3.OperationalError):
             last_route = conn.execute(
                 "SELECT model, billing_provider FROM session_model_usage"
                 " WHERE session_id = ? AND task = '' AND model != ''"
                 " ORDER BY last_seen DESC LIMIT 1",
                 (session_id,),
             ).fetchone()
-        except sqlite3.OperationalError:
-            pass
         session_route = tuple(last_route or row)
         model_rows = conn.execute(
             "SELECT DISTINCT model, billing_provider FROM sessions"
@@ -163,7 +168,7 @@ async def options(session_id: str, ctx: Ctx) -> ChatOptions:
     )
 
 
-@router.post("/{session_id}/send", response_model=ChatTurnStarted, status_code=202)
+@router.post("/chat/{session_id}/send", response_model=ChatTurnStarted, status_code=202)
 async def send(session_id: str, body: ChatSendRequest, ctx: Ctx) -> ChatTurnStarted:
     if len(session_id) > 256:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -186,7 +191,7 @@ async def send(session_id: str, body: ChatSendRequest, ctx: Ctx) -> ChatTurnStar
     return ChatTurnStarted()
 
 
-@router.post("/{session_id}/regenerate", response_model=ChatTurnStarted, status_code=202)
+@router.post("/chat/{session_id}/regenerate", response_model=ChatTurnStarted, status_code=202)
 async def regenerate(session_id: str, body: ChatRegenerateRequest, ctx: Ctx) -> ChatTurnStarted:
     """Rewind to the user turn that led to a selected message and run it again."""
     if len(session_id) > 256:
@@ -257,7 +262,7 @@ async def regenerate(session_id: str, body: ChatRegenerateRequest, ctx: Ctx) -> 
     return ChatTurnStarted()
 
 
-@router.post("/{session_id}/compact", response_model=ChatTurnStarted, status_code=202)
+@router.post("/chat/{session_id}/compact", response_model=ChatTurnStarted, status_code=202)
 async def compact(session_id: str, body: ChatCompactRequest, ctx: Ctx) -> ChatTurnStarted:
     if len(session_id) > 256:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -280,7 +285,7 @@ async def compact(session_id: str, body: ChatCompactRequest, ctx: Ctx) -> ChatTu
     return ChatTurnStarted()
 
 
-@router.get("/{session_id}/stream")
+@router.get("/chat/{session_id}/stream")
 async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingResponse:
     if len(session_id) > 256:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -311,20 +316,20 @@ async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingRespon
                 except TimeoutError:
                     yield ": keep-alive\n\n"
                     continue
-                yield f"id: {event.seq}\nevent: {event.name}\ndata: {json.dumps(event.data, ensure_ascii=False)}\n\n"
+                yield f"id: {event.seq}\nevent: {event.name}\ndata: {json.dumps(dict(event.data, turn_id=event.turn_id, seq=event.seq, turn_status=event.status), ensure_ascii=False)}\n\n"
         finally:
             await ctx.chat.unsubscribe(session_id, subscriber)
 
     return StreamingResponse(event_source(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
 
-@router.post("/{session_id}/stop", status_code=204)
+@router.post("/chat/{session_id}/stop", status_code=204)
 async def stop(session_id: str, ctx: Ctx) -> None:
     if not await ctx.chat.stop(session_id):
         raise HTTPException(status_code=409, detail="no turn is running for this session")
 
 
-@router.post("/{session_id}/steer", status_code=204)
+@router.post("/chat/{session_id}/steer", status_code=204)
 async def steer(session_id: str, body: ChatSteerRequest, ctx: Ctx) -> None:
     try:
         accepted = await ctx.chat.steer(session_id, body.text)
@@ -336,7 +341,7 @@ async def steer(session_id: str, body: ChatSteerRequest, ctx: Ctx) -> None:
         raise HTTPException(status_code=422, detail="steer was not accepted")
 
 
-@router.post("/{session_id}/answer", status_code=204)
+@router.post("/chat/{session_id}/answer", status_code=204)
 async def answer(session_id: str, body: ChatAnswerRequest, ctx: Ctx) -> None:
     try:
         accepted = await ctx.chat.answer(session_id, body.question_id, body.answer)
@@ -346,7 +351,7 @@ async def answer(session_id: str, body: ChatAnswerRequest, ctx: Ctx) -> None:
         raise HTTPException(status_code=409, detail="clarify question is no longer pending")
 
 
-@router.post("/{session_id}/approve", status_code=204)
+@router.post("/chat/{session_id}/approve", status_code=204)
 async def approve(session_id: str, body: ChatApprovalRequest, ctx: Ctx) -> None:
     try:
         accepted = await ctx.chat.approve(session_id, body.request_id, body.choice, body.reason)

@@ -2,7 +2,7 @@ import { ActionIcon, Badge, Box, FileButton, Group, Loader, Menu, Text, Textarea
 import { Dropzone } from '@mantine/dropzone';
 import { useElementSize, useMediaQuery } from '@mantine/hooks';
 import { IconArrowUp, IconBrain, IconCheck, IconChevronDown, IconChevronRight, IconCpu, IconFileUpload, IconPaperclip, IconPlayerStopFilled, IconSearch, IconSparkles, IconX } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatModelOption, ReasoningEffort } from '../../api/chat';
 import type { BusyTurnMode } from '../../lib/uiPreferences';
 import { BotPicker } from '../../components/BotPicker';
@@ -181,15 +181,32 @@ export function ChatComposer({
         .finally(() => setUploadsInFlight((items) => items.filter((item) => item.id !== upload.id)));
     }
   };
-  const submit = async () => {
+  const submitting = useRef(false);
+  const currentDraft = useRef(draft);
+  useLayoutEffect(() => { currentDraft.current = draft; }, [draft]);
+  const submit = async (mode = busyTurnMode) => {
+    if (submitting.current || uploading) return;
+    submitting.current = true;
+    try {
+      await sendSnapshot(mode);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Message could not be sent');
+    } finally {
+      submitting.current = false;
+    }
+  };
+  const sendSnapshot = async (mode: BusyTurnMode) => {
+    const clearSentDraft = () => {
+      if (currentDraft.current === draft) onDraftChange('');
+    };
     const skillsMatch = attachments.length === 0 && draft.trim().match(/^\/skills(?:\s+([\s\S]*))?$/i);
     if (!running && skillsMatch) {
-      if (await onSkills(skillsMatch[1]?.trim() || null)) onDraftChange('');
+      if (await onSkills(skillsMatch[1]?.trim() || null)) clearSentDraft();
       return;
     }
     const compactMatch = attachments.length === 0 && draft.trim().match(/^\/(?:compact|compress)(?:\s+([\s\S]*))?$/i);
     if (!running && compactMatch) {
-      if (await onCompact(compactMatch[1]?.trim() || null)) onDraftChange('');
+      if (await onCompact(compactMatch[1]?.trim() || null)) clearSentDraft();
       return;
     }
     const references = attachments.map((path) => `[Attached workspace file: ${path}]`).join('\n');
@@ -198,11 +215,11 @@ export function ChatComposer({
     if (!running) {
       try { await onSend(value); } catch { return; } // Parent renders the send error; leave draft and attachments intact.
     }
-    else if (busyTurnMode === 'queue') await onQueue(value);
-    else if (busyTurnMode === 'interrupt') await onInterrupt(value);
+    else if (mode === 'queue') await onQueue(value);
+    else if (mode === 'interrupt') await onInterrupt(value);
     else await onSteer(value);
-    onDraftChange('');
-    setAttachments([]);
+    clearSentDraft();
+    setAttachments((items) => items.filter((path) => !attachments.includes(path)));
   };
 
   // While running, the action button is Stop until something is typed, then it sends via the busy-turn mode from settings.
@@ -440,7 +457,20 @@ export function ChatComposer({
             </Tooltip>
           )}
           <ContextRing tokens={contextTokens} contextLength={contextLength} estimated={contextEstimated} />
-          <Tooltip label={actionLabel}>
+          {running && hasContent && (
+          <Menu position="top-end">
+            <Menu.Target>
+              <ActionIcon variant="subtle" aria-label="Steering actions"><IconChevronDown size={16} /></ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item onClick={() => void submit('steer')}>Steer this turn</Menu.Item>
+              <Menu.Item onClick={() => void submit('queue')}>Queue for next turn</Menu.Item>
+              <Menu.Item onClick={() => void submit('interrupt')}>Interrupt and send</Menu.Item>
+              <Menu.Item color="red" onClick={() => void onStop()}>Stop turn</Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        )}
+        <Tooltip label={actionLabel}>
             <UnstyledButton
               className={classes.sendButton}
               data-state={sendState}

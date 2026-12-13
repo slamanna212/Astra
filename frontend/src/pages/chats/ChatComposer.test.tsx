@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '../../test/render';
 import { ChatComposer } from './ChatComposer';
@@ -243,6 +243,17 @@ describe('ChatComposer', () => {
   });
 });
 
+it('queues once without changing the default steering action', async () => {
+  const user = userEvent.setup();
+  const onQueue = vi.fn(async () => undefined);
+  render(<Harness running onQueue={onQueue} onSend={vi.fn()} onAttach={vi.fn()} />);
+  await user.type(screen.getByRole('textbox'), 'next');
+  await user.click(screen.getByLabelText('Steering actions'));
+  await user.click(await screen.findByText('Queue for next turn'));
+  expect(onQueue).toHaveBeenCalledWith('next');
+  expect(screen.getByRole('textbox')).toHaveValue('');
+});
+
 describe('ChatComposer on a phone', () => {
   function phoneViewport() {
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
@@ -300,4 +311,18 @@ describe('ChatComposer on a phone', () => {
       matchMedia.mockImplementation(original!);
     }
   });
+});
+
+it('keeps edits made during submission and ignores repeat Enter', async () => {
+  let finish!: () => void;
+  const send = vi.fn(() => new Promise<void>(r => { finish = r; }));
+  render(<Harness onSend={send} onAttach={vi.fn()} />);
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: 'before' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  fireEvent.change(input, { target: { value: 'after' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await act(async () => finish());
+  expect(input).toHaveValue('after');
+  expect(send).toHaveBeenCalledTimes(1);
 });
