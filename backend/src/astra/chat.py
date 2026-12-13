@@ -247,6 +247,7 @@ class ChatManager:
             directory = Path.home() / '.local/state/astra/tasks'
         profile = hashlib.sha256(str(settings.hermes_home).encode()).hexdigest()[:16]
         self._store = TurnStore(directory / f'turns-{profile}.sqlite3')
+        self.record_metrics: Callable[[Task], None] | None = None
         self._saving: dict[str, Task] = {}
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="astra-agent")
         self._turns: dict[str, Turn] = {}
@@ -640,6 +641,8 @@ class ChatManager:
 
         if turn.terminal:
             self._saving[turn.turn_id] = turn.snapshot()
+            if self.record_metrics is not None:
+                self.record_metrics(self._saving[turn.turn_id])
             try:
                 await asyncio.to_thread(self._store.save, self._saving[turn.turn_id])
             except Exception:

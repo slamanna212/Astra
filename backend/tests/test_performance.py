@@ -71,10 +71,16 @@ def test_no_samples_or_legacy_columns(tmp_path):
 def test_dashboard_contract(tmp_path):
     dashboard = Path(__file__).resolve().parents[2] / "deploy/grafana-performance.json"
     row = snapshot(tmp_path, "CREATE TABLE sessions(id TEXT);", [])
-    fields = []
-    for panel in json.loads(dashboard.read_text())["panels"]:
-        (target,) = panel["targets"]
-        assert target["url"] == "/api/performance"
-        assert target["root_selector"] == "snapshot"
-        fields.extend(column["selector"] for column in target["columns"])
-    assert sorted(fields) == sorted(row)
+    from astra.telemetry import FIELDS
+
+    assert sorted(FIELDS) == sorted(row)
+    targets = [t for p in json.loads(dashboard.read_text())["panels"] for t in p.get("targets", [])]
+    assert all(t["datasource"]["type"] == "prometheus" for t in targets)
+    for field in FIELDS:
+        metric = "astra_" + field.replace("_ms", "_seconds")
+        assert any(metric in t["expr"] for t in targets), metric
+    quality = [t["expr"] for t in targets if "astra_search_quality" in t["expr"]]
+    assert quality and all("astra_canary_timestamp_seconds" in expr for expr in quality), (
+        "quality panels must go N/A when the probe loop stops"
+    )
+    assert any("astra_canary_errors_total" in t["expr"] for t in targets)
