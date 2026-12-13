@@ -58,6 +58,11 @@ class Metrics:
         self.checks = Counter(
             "astra_canary_runs", "Research probes completed", ["outcome"], registry=self.registry
         )
+        self.errors = Counter(
+            "astra_canary_errors",
+            "Research probes that produced no observation",
+            registry=self.registry,
+        )
         for outcome in ("pass", "fail"):
             self.checks.labels(outcome)
 
@@ -92,14 +97,18 @@ class Metrics:
         try:
             result = await asyncio.to_thread(research, {"mode": "canary"}, profile="default")
         except Exception:
-            log.warning("Research probe unavailable")
-            result = {}
-        metrics = result.get("metrics", {})
-        success = bool(result.get("success"))
-        for key in ("search_quality", "extract_quality"):
-            ok = metrics.get(key) == 1
+            log.warning("Research probe could not run; quality keeps its last observation")
+            self.errors.inc()
+            return
+        metrics = result.get("metrics") or {}
+        quality = {k: metrics.get(k) for k in ("search_quality", "extract_quality")}
+        if any(type(v) is not int or v not in (0, 1) for v in quality.values()):
+            log.warning("Research probe returned no quality observation")
+            self.errors.inc()
+            return
+        success = bool(result.get("success")) and all(quality.values())
+        for key, ok in quality.items():
             self.set(key, int(ok))
-            success = success and ok
         self.set("canary_success", int(success))
         self.set("canary_duration_seconds", time.monotonic() - start)
         self.checks.labels("pass" if success else "fail").inc()

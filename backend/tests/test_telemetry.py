@@ -34,7 +34,14 @@ async def test_canary(monkeypatch):
     assert b"astra_canary_success 0.0" in m.render()
     monkeypatch.setattr(t, "research", lambda *a, **k: 1 / 0)
     await m.probe()
-    assert b"astra_search_quality 0.0" in m.render()
+    assert b"astra_search_quality 1.0" in m.render()
+    assert b"astra_canary_success 0.0" in m.render()
+    assert b'astra_canary_errors_total 1.0' in m.render()
+
+    monkeypatch.setattr(t, "research", lambda *a, **k: {"success": True, "metrics": {}})
+    await m.probe()
+    assert b"astra_extract_quality 0.0" in m.render()
+    assert b'astra_canary_errors_total 2.0' in m.render()
 
 
 @pytest.mark.anyio

@@ -738,7 +738,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "astra_canary_success",
+          "expr": "astra_canary_success and (time() - astra_canary_timestamp_seconds < 1500)",
           "legendFormat": "End to end",
           "instant": true,
           "range": false
@@ -815,7 +815,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "astra_search_quality",
+          "expr": "astra_search_quality and (time() - astra_canary_timestamp_seconds < 1500)",
           "legendFormat": "DeGoog relevance",
           "instant": true,
           "range": false
@@ -892,7 +892,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "astra_extract_quality",
+          "expr": "astra_extract_quality and (time() - astra_canary_timestamp_seconds < 1500)",
           "legendFormat": "Firecrawl content",
           "instant": true,
           "range": false
@@ -991,7 +991,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "astra_search_quality",
+          "expr": "astra_search_quality and (time() - astra_canary_timestamp_seconds < 1500)",
           "legendFormat": "search quality",
           "instant": false,
           "range": true
@@ -1002,7 +1002,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "astra_extract_quality",
+          "expr": "astra_extract_quality and (time() - astra_canary_timestamp_seconds < 1500)",
           "legendFormat": "extract quality",
           "instant": false,
           "range": true
@@ -1373,6 +1373,55 @@
           "expr": "astra_mean_context_tokens",
           "legendFormat": "Mean last prompt · where recorded",
           "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Probes with no observation · collection failures, not research failures",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 24,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "increase(astra_canary_errors_total[24h])",
+          "legendFormat": "no observation",
           "range": true
         }
       ]

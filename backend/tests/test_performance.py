@@ -79,3 +79,8 @@ def test_dashboard_contract(tmp_path):
     for field in FIELDS:
         metric = "astra_" + field.replace("_ms", "_seconds")
         assert any(metric in t["expr"] for t in targets), metric
+    quality = [t["expr"] for t in targets if "astra_search_quality" in t["expr"]]
+    assert quality and all("astra_canary_timestamp_seconds" in expr for expr in quality), (
+        "quality panels must go N/A when the probe loop stops"
+    )
+    assert any("astra_canary_errors_total" in t["expr"] for t in targets)
