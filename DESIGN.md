@@ -269,3 +269,7 @@ Artifacts saved during a turn show as chips under the reply: file icon · name �
 - Machine-produced text (timestamps, ids, counts, costs, model names, schedules) is mono, small and dimmed.
 - Categorical charts (Insights multi-series) may use a broader hue set than the status map; single-series bars are teal.
 - `Card`/`Paper` never get an explicit `radius="md"`; the theme default applies. Rich cards and step cards use radius 10 via their CSS Module.
+- The bot is chosen from the profile menu (§2.4), not from the composer. The composer holds attach, model, effort, compact, context ring and send.
+- Approvals show the three spec buttons. "Always allow this command" sits behind a `⋯` overflow on the card so the capability isn't lost.
+- A chat's Activity display override is stored per chat (`astra.chat.displayMode.<sessionId>`, profile-scoped); Settings holds the default. Older `transparent_stream` / `compact_worklog` values migrate to Diagnostic / Standard.
+- The session list filters All / Running / Needs you client-side over loaded rows; Running and Needs you show their live counts.

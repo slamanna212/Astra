@@ -24,6 +24,7 @@ import type { ChildSession, SessionStatus, SessionSummary } from '../../api/type
 import { KNOWN_SOURCES, presetFor, sourceColor } from '../../lib/sources';
 import { useNow } from '../../hooks/useNow';
 import { formatCompactAge, formatCount, formatDateTime, formatGroupDate, sessionTitle } from '../../lib/format';
+import { StatusIcon } from '../../components/ui/StatusIcon';
 import classes from './SessionList.module.css';
 import { PresetControl, TypeFilterMenu } from './SessionTypeFilter';
 import { type RunState, useActiveTurns } from './useActiveTurns';
@@ -124,6 +125,13 @@ function SessionRowMenu({ session, active }: { session: SessionSummary; active: 
   );
 }
 
+type RunFilter = 'all' | RunState;
+const RUN_FILTERS: { value: RunFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'running', label: 'Running' },
+  { value: 'waiting', label: 'Needs you' },
+];
+
 const RUN_STATE_LABEL: Record<RunState, string> = {
   running: 'Running',
   waiting: 'Waiting for your input',
@@ -158,15 +166,11 @@ const SessionRow = memo(function SessionRow({
       data-testid="session-row"
     >
       {runState ? (
-        // The source dot doubles as the live-turn signal: teal + breathing halo while running,
-        // steady sand when the turn is blocked on an approval or clarify answer.
-        <span
-          className={classes.dot}
-          data-run={runState}
-          role="img"
-          aria-label={RUN_STATE_LABEL[runState]}
-          title={RUN_STATE_LABEL[runState]}
-        />
+        // The source dot doubles as the live-turn signal: teal pulsing while running, steady sand
+        // when the turn is blocked on an approval or clarify answer.
+        <span className={classes.statusSlot} title={RUN_STATE_LABEL[runState]}>
+          <StatusIcon status={runState} label={RUN_STATE_LABEL[runState]} />
+        </span>
       ) : (
         <span className={classes.dot} style={{ background: `var(--mantine-color-${sourceColor(session.source)}-6)` }} aria-hidden />
       )}
@@ -302,7 +306,21 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
     enabled: !noTypes,
   });
 
-  const sessions = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const [runFilter, setRunFilter] = useState<RunFilter>('all');
+  const loaded = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const sessions = useMemo(
+    () => (runFilter === 'all' ? loaded : loaded.filter((session) => runStates.get(session.id) === runFilter)),
+    [loaded, runFilter, runStates],
+  );
+  const runCounts = useMemo(() => {
+    let running = 0;
+    let waiting = 0;
+    for (const state of runStates.values()) {
+      if (state === 'running') running += 1;
+      else if (state === 'waiting') waiting += 1;
+    }
+    return { running, waiting };
+  }, [runStates]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
   // Sub-agent groups are collapsed by default (the badge on the parent row shows the count) and
@@ -436,6 +454,25 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
             onOpenedChange={setTypeMenuOpened}
           />
         </Group>
+        <Group gap={6} role="group" aria-label="Show chats">
+          {RUN_FILTERS.map((filter) => {
+            const count = filter.value === 'running' ? runCounts.running : filter.value === 'waiting' ? runCounts.waiting : 0;
+            return (
+              <UnstyledButton
+                key={filter.value}
+                aria-pressed={runFilter === filter.value}
+                className={classes.filterChip}
+                data-active={runFilter === filter.value || undefined}
+                data-tone={filter.value}
+                onClick={() => setRunFilter(filter.value)}
+              >
+                {filter.label}
+                {count > 0 && <span className={classes.filterCount}>{count}</span>}
+              </UnstyledButton>
+            );
+          })}
+        </Group>
+        {(showArchived || archivedCount > 0 || hiddenCount > 0) && (
         <div className={classes.headerMeta}>
           {showArchived ? (
             <UnstyledButton className={classes.archivedToggle} onClick={() => setShowArchived(false)}>
@@ -457,6 +494,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
             </UnstyledButton>
           )}
         </div>
+        )}
       </Stack>
 
       {noTypes ? (
@@ -481,7 +519,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
       ) : sessions.length === 0 ? (
         <Center p="xl">
           <Text size="sm" c="dimmed">
-            No sessions.
+            {runFilter === 'running' ? 'Nothing is running.' : runFilter === 'waiting' ? 'Nothing needs you.' : 'No sessions.'}
           </Text>
         </Center>
       ) : (

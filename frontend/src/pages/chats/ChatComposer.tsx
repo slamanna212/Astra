@@ -2,10 +2,9 @@ import { ActionIcon, Badge, Box, FileButton, Group, Loader, Menu, Text, Textarea
 import { Dropzone } from '@mantine/dropzone';
 import { useElementSize, useMediaQuery } from '@mantine/hooks';
 import { IconArrowUp, IconBrain, IconCheck, IconChevronDown, IconChevronRight, IconCpu, IconFileUpload, IconPaperclip, IconPlayerStopFilled, IconSearch, IconSparkles, IconX } from '@tabler/icons-react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatModelOption, ReasoningEffort } from '../../api/chat';
 import type { BusyTurnMode } from '../../lib/uiPreferences';
-import { BotPicker } from '../../components/BotPicker';
 import { ContextRing } from './ContextRing';
 import { EffortPickerModal, ModelPickerModal, type ModelGroup } from './ComposerPickers';
 import classes from './ChatComposer.module.css';
@@ -24,6 +23,13 @@ const BUSY_MODE_LABELS: Record<BusyTurnMode, string> = {
   interrupt: 'Interrupt',
   steer: 'Steer',
 };
+
+/** Send-mode menu while a turn runs (DESIGN.md §6.3): a title and a one-line description each. */
+const BUSY_MODES: { mode: BusyTurnMode; title: string; description: string; placeholder: string }[] = [
+  { mode: 'steer', title: 'Steer this turn', description: "Fold it into what I'm doing now", placeholder: 'Steer this turn…' },
+  { mode: 'queue', title: 'Queue for next turn', description: 'Send when this turn finishes', placeholder: 'Queue for the next turn…' },
+  { mode: 'interrupt', title: 'Interrupt and send', description: 'Stop now. Completed steps stay done.', placeholder: 'Interrupt and send…' },
+];
 
 let nextUploadId = 0;
 
@@ -76,6 +82,8 @@ export function ChatComposer({
   contextTokens,
   contextLength,
   contextEstimated,
+  top,
+  showContextRing = true,
 }: {
   running: boolean;
   onSend: (text: string) => Promise<void>;
@@ -101,6 +109,10 @@ export function ChatComposer({
   contextTokens: number;
   contextLength: number | null;
   contextEstimated: boolean;
+  /** Inside the card, above the input: queued chips and the step dock. */
+  top?: ReactNode;
+  /** The ring moves to the chat header on desktop. */
+  showContextRing?: boolean;
 }) {
   const [attachments, setAttachments] = useState<string[]>([]);
   // Names of files still uploading, shown as grey chips until each lands.
@@ -249,6 +261,7 @@ export function ChatComposer({
         data-astra-composer
         data-running={running || undefined}
       >
+        {top && <div className={classes.cardTop}>{top}</div>}
         <Dropzone.Accept>
           <Box className={classes.dropOverlay}>
             <IconFileUpload size={20} stroke={1.6} />
@@ -262,7 +275,7 @@ export function ChatComposer({
           autosize
           minRows={compact ? 1 : 2}
           maxRows={8}
-          placeholder={running ? `${BUSY_MODE_LABELS[busyTurnMode]} while Hermes is responding…` : 'Message Hermes…'}
+          placeholder={running ? BUSY_MODES.find((item) => item.mode === busyTurnMode)!.placeholder : 'Message Hermes…'}
           classNames={{ input: classes.textarea }}
           enterKeyHint={touch ? 'enter' : 'send'}
           onKeyDown={(event) => {
@@ -298,9 +311,6 @@ export function ChatComposer({
               </Tooltip>
             )}
           </FileButton>
-
-          {/* Which bot answers this message — the choice belongs next to the input. */}
-          <BotPicker compact={compact} />
 
           {compact ? (
             <>
@@ -456,33 +466,56 @@ export function ChatComposer({
               </ActionIcon>
             </Tooltip>
           )}
-          <ContextRing tokens={contextTokens} contextLength={contextLength} estimated={contextEstimated} />
-          {running && hasContent && (
-          <Menu position="top-end">
-            <Menu.Target>
-              <ActionIcon variant="subtle" aria-label="Steering actions"><IconChevronDown size={16} /></ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item onClick={() => void submit('steer')}>Steer this turn</Menu.Item>
-              <Menu.Item onClick={() => void submit('queue')}>Queue for next turn</Menu.Item>
-              <Menu.Item onClick={() => void submit('interrupt')}>Interrupt and send</Menu.Item>
-              <Menu.Item color="red" onClick={() => void onStop()}>Stop turn</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        )}
-        <Tooltip label={actionLabel}>
-            <UnstyledButton
-              className={classes.sendButton}
-              data-state={sendState}
-              onClick={() => void (showStop ? onStop() : submit())}
-              aria-label={actionLabel}
-            >
-              {/* Keyed by icon so it pops in each time it changes. */}
-              {showStop
-                ? <IconPlayerStopFilled key="stop" size={14} />
-                : <IconArrowUp key="send" size={18} stroke={2.2} />}
-            </UnstyledButton>
-          </Tooltip>
+          {showContextRing && <ContextRing tokens={contextTokens} contextLength={contextLength} estimated={contextEstimated} />}
+          {running && hasContent ? (
+            <>
+              <div className={classes.splitSend}>
+                <UnstyledButton className={classes.splitMain} onClick={() => void submit()} aria-label={actionLabel}>
+                  {BUSY_MODE_LABELS[busyTurnMode]}
+                </UnstyledButton>
+                <Menu position="top-end" offset={6} width={280}>
+                  <Menu.Target>
+                    <UnstyledButton className={classes.splitToggle} aria-label="Steering actions"><IconChevronDown size={14} /></UnstyledButton>
+                  </Menu.Target>
+                  <Menu.Dropdown p={4}>
+                    {BUSY_MODES.map((item) => (
+                      <Box key={item.mode}>
+                        {item.mode === 'interrupt' && <Menu.Divider />}
+                        <Menu.Item
+                          onClick={() => void submit(item.mode)}
+                          color={item.mode === 'interrupt' ? 'red' : undefined}
+                          leftSection={item.mode === busyTurnMode ? <IconCheck size={14} color="var(--astra-primary)" /> : <span style={{ width: 14 }} />}
+                          rightSection={item.mode === busyTurnMode ? <Text span ff="monospace" fz={10} c="dimmed">Enter</Text> : null}
+                        >
+                          <Text size="sm" fw={500} c={item.mode === 'interrupt' ? 'red' : undefined}>{item.title}</Text>
+                          <Text className={classes.modeItemDescription}>{item.description}</Text>
+                        </Menu.Item>
+                      </Box>
+                    ))}
+                  </Menu.Dropdown>
+                </Menu>
+              </div>
+              <Tooltip label="Stop turn">
+                <UnstyledButton className={classes.stopButton} onClick={() => void onStop()} aria-label="Stop turn">
+                  <IconPlayerStopFilled size={13} />
+                </UnstyledButton>
+              </Tooltip>
+            </>
+          ) : (
+            <Tooltip label={actionLabel}>
+              <UnstyledButton
+                className={showStop ? classes.stopButton : classes.sendButton}
+                data-state={sendState}
+                onClick={() => void (showStop ? onStop() : submit())}
+                aria-label={actionLabel}
+              >
+                {/* Keyed by icon so it pops in each time it changes. */}
+                {showStop
+                  ? <IconPlayerStopFilled key="stop" size={13} />
+                  : <IconArrowUp key="send" size={18} stroke={2.2} />}
+              </UnstyledButton>
+            </Tooltip>
+          )}
         </Group>
       </Dropzone>
     </Box>

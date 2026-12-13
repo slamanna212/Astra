@@ -5,20 +5,20 @@ import type { LiveTurn } from '../../../lib/liveTurn';
 import type { BlockContext } from './AssistantBlockRow';
 import { LiveTurnRow } from './LiveTurnRow';
 
-const context: BlockContext = { sessionId: 's1', childSessions: [], activityDisplayMode: 'compact_worklog' };
+const context: BlockContext = { sessionId: 's1', childSessions: [], activityDisplayMode: 'standard' };
 
 function turn(overrides: Partial<LiveTurn> = {}): LiveTurn {
   return { userText: 'Question', answer: '', reasoning: '', events: [], state: 'running', ...overrides };
 }
 
 describe('LiveTurnRow', () => {
-  it('summarizes task progress in Clean and exposes tool state in Diagnostic', () => {
+  it('summarizes task progress in Clean and shows the step card in Diagnostic', () => {
     const live = turn({ events: [{ kind: 'tool', data: { event: 'tool.started', name: 'search' } }] });
     const view = render(<LiveTurnRow context={{ ...context, activityDisplayMode: 'clean' }} turn={live} />, { route: '/chats/s1' });
     expect(screen.getByLabelText('Task progress')).toHaveTextContent('1 running');
     expect(screen.queryByRole('button', { name: /search/ })).toBeNull();
     view.rerender(<LiveTurnRow context={{ ...context, activityDisplayMode: 'diagnostic' }} turn={live} />);
-    expect(screen.getByText('search · running')).toBeVisible();
+    expect(screen.getByRole('button', { name: /search/ }).closest('[data-status]')).toHaveAttribute('data-status', 'running');
   });
   it('announces the current step once instead of every streamed token', () => {
     const events = [{ kind: 'assistant' as const, text: 'Streamed answer' }];

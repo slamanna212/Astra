@@ -1,4 +1,6 @@
 import { Box, Button, Group, Stack, Text } from '@mantine/core';
+import { Notice } from '../../../components/ui/Notice';
+import { StepProgress } from '../../../components/ui/StepProgress';
 import { useMemo, useState, type ReactNode } from 'react';
 import { deriveLiveStatus, type LiveTurn } from '../../../lib/liveTurn';
 import { buildLiveBlocks, type ActivityBlock, type TurnBlock } from '../../../lib/turnBlocks';
@@ -16,18 +18,15 @@ function mergeLeading(blocks: TurnBlock[], leading: ActivityBlock | null): TurnB
   return [leading, ...blocks];
 }
 
-function TaskProgress({ blocks }: { blocks: TurnBlock[] }) {
+/** The inline "X of Y steps" (DESIGN.md §5.1): Clean mode only, where step cards fold to one line. */
+function TaskProgress({ blocks, title }: { blocks: TurnBlock[]; title?: string }) {
   const tools = blocks.flatMap((block) => block.kind === 'activity'
     ? block.items.filter((item) => item.kind === 'tool') : []);
   if (!tools.length) return null;
   const done = tools.filter((item) => item.status === 'done').length;
   const failed = tools.filter((item) => item.status === 'error').length;
   const running = tools.length - done - failed;
-  return (
-    <Text size="xs" c="dimmed" aria-label="Task progress">
-      {done} of {tools.length} steps complete{running > 0 && ` · ${running} running`}{failed > 0 && ` · ${failed} failed`}
-    </Text>
-  );
+  return <StepProgress counts={{ done, failed, running, total: tools.length }} title={title} />;
 }
 
 export function LiveTurnRow({
@@ -79,14 +78,13 @@ export function LiveTurnRow({
           {turn.state === 'failed' && blocks.length === 0 && (
             <Text size="sm" c="dimmed">Response could not be completed.</Text>
           )}
-          <TaskProgress blocks={blocks} />
+          {context.activityDisplayMode === 'clean' && <TaskProgress blocks={blocks} title={status.label} />}
         {prompts}
           <LiveStatusLine status={status} startedAt={turn.startedAt} />
           {turn.state === 'unreconciled' && onRetry && (
-            <Group gap="xs">
-              <Text size="xs" c="dimmed">This response is shown from the live stream and is not confirmed in saved history.</Text>
-              <Button size="compact-xs" variant="light" onClick={onRetry}>Retry history refresh</Button>
-            </Group>
+            <Notice status="waiting" action={<Button size="xs" variant="light" color="sand" onClick={onRetry}>Retry</Button>}>
+              This reply came from the live stream and isn't confirmed in saved history yet.
+            </Notice>
           )}
         </Stack>
       </AssistantFrame>

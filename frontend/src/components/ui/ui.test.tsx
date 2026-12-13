@@ -66,10 +66,10 @@ describe('status components', () => {
     expect(screen.getByRole('img', { name: 'Needs you' })).toHaveAttribute('data-status', 'waiting');
   });
 
-  it('Notice renders failures as alerts and attention as status', () => {
+  it('Notice renders failures as alerts and attention as a note', () => {
     render(<><Notice status="failed">Broken</Notice><Notice status="waiting" action={<button>Retry</button>}>Check this</Notice></>);
     expect(screen.getByRole('alert')).toHaveTextContent('Broken');
-    expect(screen.getByRole('status')).toHaveTextContent('Check this');
+    expect(screen.getByRole('note')).toHaveTextContent('Check this');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });

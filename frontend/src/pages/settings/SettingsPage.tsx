@@ -1,10 +1,10 @@
-import { Alert, Badge, Card, Group, Loader, SegmentedControl, SimpleGrid, Stack, Text, Title, useMantineColorScheme } from '@mantine/core';
+import { Alert, Badge, Card, Group, Loader, SegmentedControl, SimpleGrid, Stack, Switch, Text, Title, useMantineColorScheme } from '@mantine/core';
 import { IconAlertCircle, IconMoon, IconSun, IconDeviceDesktop } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { getStatus } from '../../api/auth';
 import { queryKeys } from '../../api/queryKeys';
 import { formatCount } from '../../lib/format';
-import { type ActivityDisplayMode, type BusyTurnMode, type ChatFontSize, updateUiPreferences, useUiPreferences } from '../../lib/uiPreferences';
+import { type ActivityDisplayMode, type BusyTurnMode, type ChatFontSize, type UserBubbleStyle, updateUiPreferences, useUiPreferences } from '../../lib/uiPreferences';
 
 function StatusFact({ label, value, ok }: { label: string; value: string; ok?: boolean }) {
   return (
@@ -72,6 +72,19 @@ export default function SettingsPage() {
             ]}
           />
           <Text size="sm" c="dimmed" mt="sm">
+            Your messages
+          </Text>
+          <SegmentedControl
+            aria-label="Your messages"
+            value={prefs.userBubble}
+            onChange={(value) => updateUiPreferences({ userBubble: value as UserBubbleStyle })}
+            data={[
+              { label: 'Neutral', value: 'neutral' },
+              { label: 'Bot colour', value: 'bot' },
+              { label: 'Edge rule', value: 'edge' },
+            ]}
+          />
+          <Text size="sm" c="dimmed" mt="sm">
             Activity display
           </Text>
           <SegmentedControl
@@ -79,29 +92,37 @@ export default function SettingsPage() {
             value={prefs.activityDisplayMode}
             onChange={(value) => updateUiPreferences({ activityDisplayMode: value as ActivityDisplayMode })}
             data={[
-              { label: 'Transparent stream', value: 'transparent_stream' },
-              { label: 'Compact worklog', value: 'compact_worklog' },
+              { label: 'Clean', value: 'clean' },
+              { label: 'Standard', value: 'standard' },
+              { label: 'Diagnostic', value: 'diagnostic' },
             ]}
           />
           <Text size="xs" c="dimmed">
-            Tool calls and thoughts always appear inline, where they happened. Transparent stream opens each group of steps; compact worklog keeps groups collapsed to a one-line summary. Failed steps always open.
+            The default for every chat; a chat's header can override it. Clean shows one summary line per group of steps. Standard shows a collapsed step card that keeps failed steps visible. Diagnostic opens every step with its arguments and result.
           </Text>
           <Text size="sm" c="dimmed" mt="sm">
-            While Hermes is responding
+            While the agent is working, Enter will
           </Text>
           <SegmentedControl
             aria-label="Busy turn mode"
             value={prefs.busyTurnMode}
             onChange={(value) => updateUiPreferences({ busyTurnMode: value as BusyTurnMode })}
             data={[
+              { label: 'Steer', value: 'steer' },
               { label: 'Queue', value: 'queue' },
               { label: 'Interrupt', value: 'interrupt' },
-              { label: 'Steer', value: 'steer' },
             ]}
           />
           <Text size="xs" c="dimmed">
-            Queue waits for the current turn. Interrupt stops it and starts your message next. Steer applies your message to the running turn.
+            Steer folds your message into the running turn. Queue sends it when the turn finishes. Interrupt stops now; completed steps stay done.
           </Text>
+          <Switch
+            mt="sm"
+            label="Show step progress above the composer"
+            description="A 36px bar with the running turn's step count."
+            checked={prefs.stepDock}
+            onChange={(event) => updateUiPreferences({ stepDock: event.currentTarget.checked })}
+          />
         </Stack>
       </Card>
 

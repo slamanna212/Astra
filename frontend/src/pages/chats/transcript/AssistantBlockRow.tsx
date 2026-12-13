@@ -9,7 +9,7 @@ import type { ActivityDisplayMode } from '../../../lib/uiPreferences';
 import type { BlockEntry, TurnBlock } from '../../../lib/turnBlocks';
 import { SubagentList } from './SubagentCard';
 import { WorkspaceResults } from '../workspace/Workspace';
-import { ActivityGroup } from './ActivityGroup';
+import { ActivityGroup, CleanSummary } from './ActivityGroup';
 import { ContentParts } from './ContentParts';
 import { ThinkingBlock } from './LiveBits';
 import { MessageActions } from './MessageActions';
@@ -18,7 +18,7 @@ import classes from './Transcript.module.css';
 export interface BlockContext {
   sessionId: string;
   childSessions: ChildSession[];
-  activityDisplayMode: ActivityDisplayMode | 'clean' | 'standard' | 'diagnostic';
+  activityDisplayMode: ActivityDisplayMode;
 }
 
 /** One block of an assistant turn, identical whether it came from the stream or saved history. */
@@ -49,17 +49,18 @@ export function BlockView({
   </>;
   if (context.activityDisplayMode === 'clean') {
     if (block.kind === 'thinking') return null;
-    const failures = block.items.filter((item) => item.kind === 'tool' && item.status === 'error');
-    return <>{children}{failures.length ? <ActivityGroup block={{ ...block, items: failures }} pendingIsRunning={false} childSessions={context.childSessions} /> : null}</>;
+    return <><CleanSummary block={block} pendingIsRunning={pendingIsRunning} childSessions={context.childSessions} />{children}</>;
   }
   if (block.kind === 'thinking') return <ThinkingBlock text={block.text} thoughtKey={block.thoughtKey} />;
   return (
     <>
+      <ActivityGroup
+        block={block}
+        pendingIsRunning={pendingIsRunning}
+        childSessions={context.childSessions}
+        mode={context.activityDisplayMode === 'diagnostic' ? 'diagnostic' : 'standard'}
+      />
       {children}
-      {context.activityDisplayMode === 'diagnostic' && block.items.map((item) => item.kind === 'tool' && (
-        <code key={item.key}>{item.name ?? 'Tool'} · {item.status}{item.duration != null && ` · ${item.duration}s`}</code>
-      ))}
-      <ActivityGroup block={block} pendingIsRunning={pendingIsRunning} childSessions={context.childSessions} />
     </>
   );
 }
@@ -68,9 +69,9 @@ const ENDINGS: Record<string, { label: string; color: string }> = {
   length: { label: 'Cut off at the output limit', color: 'sand' },
   max_tokens: { label: 'Cut off at the output limit', color: 'sand' },
   content_filter: { label: 'Stopped by a content filter', color: 'red' },
-  interrupted: { label: 'Stopped', color: 'gray' },
-  cancelled: { label: 'Stopped', color: 'gray' },
-  canceled: { label: 'Stopped', color: 'gray' },
+  interrupted: { label: 'Stopped', color: 'graphite' },
+  cancelled: { label: 'Stopped', color: 'graphite' },
+  canceled: { label: 'Stopped', color: 'graphite' },
   error: { label: 'Ended with an error', color: 'red' },
 };
 

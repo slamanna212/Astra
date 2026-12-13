@@ -1,7 +1,6 @@
-import { Button, Group, Paper, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { IconMessageQuestion, IconShieldExclamation } from '@tabler/icons-react';
+import { ActionIcon, Button, Group, Menu, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { IconDots } from '@tabler/icons-react';
 import { useState } from 'react';
-import { CodeBlock } from './ToolResultView';
 import classes from './Transcript.module.css';
 
 export interface ClarifyPrompt {
@@ -18,35 +17,51 @@ export interface ApprovalPrompt {
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny';
 
-const APPROVAL_LABELS: Record<ApprovalChoice, string> = {
-  once: 'Approve once',
-  session: 'Approve for session',
-  always: 'Always approve',
-  deny: 'Deny',
-};
+/** Sand dot + sand mono label: the turn is waiting on the reader (DESIGN.md §6.4). */
+function PromptLabel({ children, aside }: { children: string; aside?: string }) {
+  return (
+    <Group justify="space-between" gap="xs" wrap="nowrap">
+      <Group gap={8} wrap="nowrap">
+        <span className={classes.waitDot} aria-hidden />
+        <span className={classes.promptLabel}>{children}</span>
+      </Group>
+      {aside && <Text size="xs" c="dimmed">{aside}</Text>}
+    </Group>
+  );
+}
 
 /** Hermes asked the reader a question mid-turn; answered in place, where the turn paused. */
 export function ClarifyCard({ prompt, onAnswer }: { prompt: ClarifyPrompt; onAnswer: (answer: string) => Promise<unknown> | void }) {
   const [text, setText] = useState('');
   const [sent, setSent] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const choices = (prompt.choices ?? []).map(String);
   const answer = (value: string) => {
     setSent(true);
+    setPicked(value);
     // A rejected answer leaves the question open so the reader can try again.
-    Promise.resolve(onAnswer(value)).catch(() => setSent(false));
+    Promise.resolve(onAnswer(value)).catch(() => {
+      setSent(false);
+      setPicked(null);
+    });
   };
   return (
-    <Paper withBorder radius="md" p="sm" className={classes.promptCard} data-kind="clarify">
-      <Stack gap="xs">
-        <Group gap={8} wrap="nowrap" align="flex-start">
-          <ThemeIcon size={24} radius="xl" variant="light" color="teal"><IconMessageQuestion size={14} /></ThemeIcon>
-          <Text size="sm" fw={500} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{prompt.question}</Text>
-        </Group>
-        {(prompt.choices ?? []).length > 0 && (
+    <div className={classes.promptCard} data-kind="clarify" role="group" aria-label="Question">
+      <Stack gap={10}>
+        <PromptLabel>Question</PromptLabel>
+        <Text size="sm" c="var(--astra-text)" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{prompt.question}</Text>
+        {choices.length > 0 && (
           <Group gap={6}>
-            {(prompt.choices ?? []).map((choice) => (
-              <Button key={String(choice)} size="xs" variant="light" disabled={sent} onClick={() => answer(String(choice))}>
-                {String(choice)}
-              </Button>
+            {choices.map((choice) => (
+              <UnstyledButton
+                key={choice}
+                className={classes.promptOption}
+                data-selected={picked === choice || undefined}
+                disabled={sent}
+                onClick={() => answer(choice)}
+              >
+                {choice}
+              </UnstyledButton>
             ))}
           </Group>
         )}
@@ -58,50 +73,52 @@ export function ClarifyCard({ prompt, onAnswer }: { prompt: ClarifyPrompt; onAns
             onKeyDown={(event) => {
               if (event.key === 'Enter' && text.trim() && !sent) answer(text.trim());
             }}
-            placeholder={(prompt.choices ?? []).length > 0 ? 'Or type another answer' : 'Type your answer'}
+            placeholder={choices.length > 0 ? 'Something else…' : 'Type your answer'}
             aria-label="Answer"
             disabled={sent}
             style={{ flex: 1 }}
           />
-          <Button size="xs" disabled={!text.trim() || sent} onClick={() => answer(text.trim())}>Answer</Button>
+          <Button size="xs" variant="light" disabled={!text.trim() || sent} onClick={() => answer(text.trim())}>Answer</Button>
         </Group>
       </Stack>
-    </Paper>
+    </div>
   );
 }
 
 /** A command needs the reader's permission before the turn can continue. */
 export function ApprovalCard({ prompt, onChoose }: { prompt: ApprovalPrompt; onChoose: (choice: ApprovalChoice) => Promise<unknown> | void }) {
   const [sent, setSent] = useState(false);
+  const choose = (choice: ApprovalChoice) => {
+    setSent(true);
+    Promise.resolve(onChoose(choice)).catch(() => setSent(false));
+  };
   return (
-    <Paper withBorder radius="md" p="sm" className={classes.promptCard} data-kind="approval">
-      <Stack gap="xs">
-        <Group gap={8} wrap="nowrap" align="flex-start">
-          <ThemeIcon size={24} radius="xl" variant="light" color="sand"><IconShieldExclamation size={14} /></ThemeIcon>
-          <Stack gap={0}>
-            <Text size="sm" fw={600}>Approval required</Text>
-            <Text size="sm" c="dimmed">{prompt.description ?? 'Hermes needs permission to continue.'}</Text>
-          </Stack>
-        </Group>
-        {prompt.command && <CodeBlock code={prompt.command} language="bash" />}
-        <Group gap={6}>
-          {(['once', 'session', 'always', 'deny'] as const).map((choice) => (
-            <Button
-              key={choice}
-              size="xs"
-              disabled={sent}
-              color={choice === 'deny' ? 'red' : undefined}
-              variant={choice === 'once' ? 'filled' : 'light'}
-              onClick={() => {
-                setSent(true);
-                Promise.resolve(onChoose(choice)).catch(() => setSent(false));
-              }}
-            >
-              {APPROVAL_LABELS[choice]}
-            </Button>
-          ))}
+    <div className={classes.promptCard} data-kind="approval" role="group" aria-label="Approval needed">
+      <Stack gap={10}>
+        <PromptLabel>Approval needed</PromptLabel>
+        {prompt.description && <Text size="sm" c="var(--astra-text)">{prompt.description}</Text>}
+        {prompt.command && <pre className={classes.promptCommand}>{prompt.command}</pre>}
+        {!prompt.description && !prompt.command && <Text size="sm" c="dimmed">Hermes needs permission to continue.</Text>}
+        <Group gap={8} justify="space-between">
+          <Group gap={8}>
+            <Button size="sm" disabled={sent} onClick={() => choose('once')}>Approve once</Button>
+            <Button size="sm" variant="light" disabled={sent} onClick={() => choose('session')}>Allow for this chat</Button>
+          </Group>
+          <Group gap={4}>
+            <Button size="sm" variant="subtle" color="red" disabled={sent} onClick={() => choose('deny')}>Deny</Button>
+            <Menu position="bottom-end">
+              <Menu.Target>
+                <ActionIcon variant="subtle" color="gray" disabled={sent} aria-label="More approval options">
+                  <IconDots size={16} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item onClick={() => choose('always')}>Always allow this command</Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          </Group>
         </Group>
       </Stack>
-    </Paper>
+    </div>
   );
 }

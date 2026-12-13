@@ -199,9 +199,9 @@ describe('ChatComposer', () => {
   });
 
   it.each([
-    ['queue', 'Queue while Hermes is responding…', 'Queue message', 'onQueue'],
-    ['interrupt', 'Interrupt while Hermes is responding…', 'Interrupt message', 'onInterrupt'],
-    ['steer', 'Steer while Hermes is responding…', 'Steer message', 'onSteer'],
+    ['queue', 'Queue for the next turn…', 'Queue message', 'onQueue'],
+    ['interrupt', 'Interrupt and send…', 'Interrupt message', 'onInterrupt'],
+    ['steer', 'Steer this turn…', 'Steer message', 'onSteer'],
   ] as const)('routes busy input through %s mode', async (mode, placeholder, buttonName, expectedHandler) => {
     const user = userEvent.setup();
     const handlers = {
@@ -225,7 +225,7 @@ describe('ChatComposer', () => {
     expect(handlers[expectedHandler]).toHaveBeenCalledWith('change course');
   });
 
-  it('shows Stop while running with an empty draft and swaps back once typing', async () => {
+  it('keeps Stop beside the send-mode split button once a draft is typed', async () => {
     const user = userEvent.setup();
     const onStop = vi.fn(async () => undefined);
     const onSteer = vi.fn(async () => undefined);
@@ -235,8 +235,8 @@ describe('ChatComposer', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Steer message')).not.toBeInTheDocument();
 
-    await user.type(screen.getByPlaceholderText('Steer while Hermes is responding…'), 'x');
-    expect(screen.queryByLabelText('Stop')).not.toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Steer this turn…'), 'x');
+    expect(screen.getByLabelText('Stop turn')).toBeInTheDocument();
     await user.click(screen.getByLabelText('Steer message'));
     expect(onSteer).toHaveBeenCalledWith('x');
     expect(onStop).toHaveBeenCalledTimes(1);

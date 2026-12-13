@@ -1,7 +1,8 @@
 import type { LiveActivityEvent } from './liveActivity';
 import type { Message } from '../api/types';
 import { toolTitle } from './toolDisplay';
-import type { TurnBlock } from './turnBlocks';
+import { buildLiveBlocks, type TurnBlock } from './turnBlocks';
+import type { StepCounts } from '../components/ui/stepCounts';
 
 /** Client-side placeholder for the turn currently streaming into the transcript. It exists so the
  * reader sees their own message and the forming answer in the chronological position those rows
@@ -78,3 +79,15 @@ export function isLiveAnswerCanonical(messages: Message[], liveTurn: LiveTurn | 
   const canonical = last.content.trim();
   return canonical.length > 0 && liveTurn.answer.startsWith(canonical);
 }
+
+/** Step counts for the turn in flight, from its tool calls. */
+export function liveStepCounts(turn: LiveTurn | null): StepCounts | null {
+  if (!turn) return null;
+  const tools = buildLiveBlocks(turn).flatMap((block) => block.kind === 'activity'
+    ? block.items.filter((item) => item.kind === 'tool') : []);
+  if (!tools.length) return null;
+  const done = tools.filter((item) => item.status === 'done').length;
+  const failed = tools.filter((item) => item.status === 'error').length;
+  return { done, failed, running: tools.length - done - failed, total: tools.length };
+}
+

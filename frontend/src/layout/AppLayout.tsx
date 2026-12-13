@@ -146,6 +146,9 @@ export function AppLayout() {
   useEffect(() => {
     document.documentElement.style.setProperty('--astra-chat-font-size', `${CHAT_FONT_SIZES[prefs.chatFontSize]}px`);
   }, [prefs.chatFontSize]);
+  useEffect(() => {
+    document.documentElement.dataset.bubble = prefs.userBubble;
+  }, [prefs.userBubble]);
 
   // Same roster query the gate and bot picker use, so this costs no extra request.
   const roster = useQuery({

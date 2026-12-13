@@ -1,9 +1,11 @@
-import { ActionIcon, Alert, Anchor, Badge, Box, Button, Center, Divider, Group, Loader, Menu, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Box, Button, Center, Divider, Drawer, Group, Loader, Menu, SegmentedControl, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { TurnIdentity } from './TurnIdentity';
 import { notifications } from '@mantine/notifications';
 import {
   IconArchive,
-  IconArrowLeft,
+  IconAdjustmentsHorizontal,
+  IconFolders,
+  IconPlus,
   IconCopy,
   IconDotsVertical,
   IconDownload,
@@ -17,6 +19,7 @@ import {
   IconRefresh,
   IconStarFilled,
   IconTrash,
+  type Icon as TablerIcon,
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -43,19 +46,63 @@ import {
   saveChatRecovery,
 } from '../../lib/chatRecovery';
 import { saveComposerDraft, useComposerDraft } from '../../lib/composerDrafts';
-import { clearBusyTurnQueue, enqueueBusyTurnMessage, loadBusyTurnQueue, removeBusyTurnMessage, type QueuedTurnMessage } from '../../lib/busyTurnQueue';
-import { useUiPreferences } from '../../lib/uiPreferences';
+import { enqueueBusyTurnMessage, loadBusyTurnQueue, removeBusyTurnMessage, type QueuedTurnMessage } from '../../lib/busyTurnQueue';
+import { ACTIVITY_MODES, setChatActivityMode, useChatActivityMode, useUiPreferences, type ActivityDisplayMode } from '../../lib/uiPreferences';
 import { appendLiveActivity, parseLiveActivityData, type LiveActivityEvent } from '../../lib/liveActivity';
 import { filterAndGroupSkills, type SkillCommandExchange } from '../../lib/skillSlashCommand';
 import { refreshMessages } from '../../lib/refreshMessages';
 import { Transcript } from './transcript/Transcript';
 import { WorkspaceScope } from './workspace/Workspace';
 import { ChatComposer } from './ChatComposer';
+import { ComposerTop } from './ComposerTop';
+import { useContextAction, useHeaderTitle } from '../../layout/contextAction';
+import { Notice } from '../../components/ui/Notice';
+import { useNewChat } from '../../layout/useNewChat';
+import { useMediaQuery } from '@mantine/hooks';
 import { ApprovalCard, ClarifyCard } from './transcript/InlinePrompts';
 import type { LiveTurn } from '../../lib/liveTurn';
 import classes from './SessionPane.module.css';
 
 const EMPTY_SKILL_COMMANDS: SkillCommandExchange[] = [];
+/** Prefilled by a failed turn's "Resume from checkpoint"; completed steps are already saved. */
+const RESUME_PROMPT = 'Resume from the last checkpoint: keep the steps that already completed and continue the task.';
+
+/** Clean / Standard / Diagnostic for this chat; Settings → Chat sets the default. */
+function ActivityModeControl({ sessionId, value, fullWidth }: { sessionId: string; value: ActivityDisplayMode; fullWidth?: boolean }) {
+  return (
+    <SegmentedControl
+      size="xs"
+      fullWidth={fullWidth}
+      aria-label="Activity display"
+      value={value}
+      onChange={(mode) => setChatActivityMode(sessionId, mode as ActivityDisplayMode)}
+      data={ACTIVITY_MODES.map((mode) => ({ value: mode, label: mode[0]!.toUpperCase() + mode.slice(1) }))}
+    />
+  );
+}
+
+function ExportItems({ onExport }: { onExport: (format: ConversationExportFormat) => void }) {
+  return (
+    <>
+      <Menu.Item leftSection={<IconFileText size={15} />} onClick={() => onExport('markdown')}>Markdown</Menu.Item>
+      <Menu.Item leftSection={<IconFileCode size={15} />} onClick={() => onExport('json')}>JSON</Menu.Item>
+      <Menu.Item leftSection={<IconFileText size={15} />} onClick={() => onExport('pdf')}>PDF</Menu.Item>
+    </>
+  );
+}
+
+/** One ≥44px row in the phone Chat options sheet. */
+function SheetRow({ icon: Icon, label, onClick, to }: { icon: TablerIcon; label: string; onClick?: () => void; to?: string }) {
+  const body = (
+    <Group gap="sm" wrap="nowrap">
+      <Icon size={18} stroke={1.7} color="var(--astra-text-dim)" />
+      <Text size="sm" c="var(--astra-text)">{label}</Text>
+    </Group>
+  );
+  return to
+    ? <UnstyledButton component={Link} to={to} className={classes.sheetRow}>{body}</UnstyledButton>
+    : <UnstyledButton onClick={onClick} className={classes.sheetRow}>{body}</UnstyledButton>;
+}
 
 /** The conversation's metadata as label/value rows, for the phone header menu. */
 function SessionDetails({ source, rows, parent }: { source: ReactNode; rows: [string, string][]; parent: ReactNode }) {
@@ -126,13 +173,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   const drainingQueueRef = useRef<{ sessionId: string; messageId: string } | null>(null);
   const skillCommandIdRef = useRef(0);
   const prefs = useUiPreferences();
-  const [displayMode, setDisplayMode] = useState<'clean' | 'standard' | 'diagnostic'>(() => {
-    try {
-      const saved = localStorage.getItem('astra.chat.displayMode');
-      if (saved === 'clean' || saved === 'standard' || saved === 'diagnostic') return saved;
-    } catch { /* Storage is optional. */ }
-    return prefs.activityDisplayMode === 'transparent_stream' ? 'diagnostic' : 'standard';
-  });
+  const displayMode = useChatActivityMode(sessionId);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const newChat = useNewChat();
+  const phone = useMediaQuery('(max-width: 47.99em)') ?? false;
   const queuedMessages = queueState.sessionId === sessionId ? queueState.messages : loadBusyTurnQueue(sessionId);
   const turnStateKnown = turnState.sessionId === sessionId && turnState.known;
   const skillCommands = skillCommandState.sessionId === sessionId ? skillCommandState.items : EMPTY_SKILL_COMMANDS;
@@ -826,6 +870,14 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     }
   };
 
+  useHeaderTitle(query.data ? sessionTitle(query.data) : null);
+  useContextAction(phone ? { label: 'Chat options', icon: IconAdjustmentsHorizontal, onClick: () => setOptionsOpen(true) } : null);
+
+  const renameConversation = () => {
+    const title = window.prompt('Conversation title', query.data?.title ?? '');
+    if (title !== null) patchSession.mutate({ title });
+  };
+
   const downloadConversation = async (format: ConversationExportFormat) => {
     if (!query.data || exportingFormat) return;
     setExportingFormat(format);
@@ -850,16 +902,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     }
   };
 
-  const back = (
-    <ActionIcon component={Link} to="/chats" variant="subtle" color="gray" hiddenFrom="sm" aria-label="Back to all chats">
-      <IconArrowLeft size={18} stroke={1.8} />
-    </ActionIcon>
-  );
-
   if (query.isPending) {
     return (
       <Stack p="md">
-        {back}
         <Center p="xl">
           <Loader size="sm" />
         </Center>
@@ -870,7 +915,6 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   if (query.isError) {
     return (
       <Stack p="md" align="flex-start">
-        {back}
         <Text c={isApiError(query.error, 404) ? 'dimmed' : 'red'}>
           {isApiError(query.error, 404) ? 'Session not found.' : `Failed to load session: ${query.error.message}`}
         </Text>
@@ -881,23 +925,16 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   const s = query.data;
   return (
     <Box style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Stack
-        gap={6}
-        px={{ base: 'sm', sm: 'md' }}
-        pt={{ base: 'xs', sm: 'md' }}
-        pb={{ base: 'xs', sm: 'sm' }}
-        style={{ flexShrink: 0, borderBottom: '1px solid var(--astra-border)', background: 'var(--astra-bg-chrome)' }}
-      >
+      <Box className={classes.header} visibleFrom="sm">
         <Group gap="xs" wrap="nowrap" align="center">
-          {back}
           {s.pinned && (
             <IconStarFilled size={14} color="var(--astra-accent)" style={{ flexShrink: 0 }} aria-label="Pinned" />
           )}
-          <Text fz={14} fw={600} truncate="end" style={{ minWidth: 0, flex: running ? '0 1 auto' : 1 }}>
+          <Text fz={14} fw={600} c="var(--astra-text)" truncate="end" style={{ minWidth: 0, flex: '0 1 auto' }}>
             {sessionTitle(s)}
           </Text>
-          {running && <span className={classes.runningPill}>Running</span>}
-          {running && <Box style={{ flex: 1 }} />}
+          {running && <span className={classes.runningPill}><span className="astraPulse" />Running</span>}
+          <Box style={{ flex: 1 }} />
           {connection === 'reconnecting' && (
             <Tooltip label={`Retry connection now (attempt ${reconnectAttempt}/${CHAT_RECONNECT_DELAYS_MS.length})`}>
               <ActionIcon variant="subtle" color="sand" aria-label="Retry connection" onClick={() => retryNowRef.current()}>
@@ -905,26 +942,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
               </ActionIcon>
             </Tooltip>
           )}
-          <Box
-            hiddenFrom="sm"
-            role="img"
-            aria-label={`Connection: ${connection}`}
-            w={8}
-            h={8}
-            mx={4}
-            style={{ borderRadius: 999, flexShrink: 0, background: connection === 'live' ? 'var(--mantine-color-green-6)' : 'var(--mantine-color-sand-6)' }}
-          />
-          <Group gap={4} wrap="nowrap" justify="flex-end" visibleFrom="sm">
+          <ActivityModeControl sessionId={sessionId} value={displayMode} />
+          <Group gap={2} wrap="nowrap" justify="flex-end">
             <Tooltip label="Rename">
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                onClick={() => {
-                  const title = window.prompt('Conversation title', s.title ?? '');
-                  if (title !== null) patchSession.mutate({ title });
-                }}
-                aria-label="Rename conversation"
-              >
+              <ActionIcon variant="subtle" color="gray" onClick={renameConversation} aria-label="Rename conversation">
                 <IconPencil size={17} stroke={1.7} />
               </ActionIcon>
             </Tooltip>
@@ -957,87 +978,20 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Label>Download conversation</Menu.Label>
-                <Menu.Item leftSection={<IconFileCode size={15} />} onClick={() => void downloadConversation('json')}>
-                  JSON
-                </Menu.Item>
-                <Menu.Item leftSection={<IconFileText size={15} />} onClick={() => void downloadConversation('markdown')}>
-                  Markdown
-                </Menu.Item>
-                <Menu.Item leftSection={<IconFileText size={15} />} onClick={() => void downloadConversation('pdf')}>
-                  PDF
-                </Menu.Item>
+                <ExportItems onExport={(format) => void downloadConversation(format)} />
               </Menu.Dropdown>
             </Menu>
-          </Group>
-          <Divider orientation="vertical" mx={2} visibleFrom="sm" />
-          <Menu position="bottom-end" shadow="md" width={240}>
-            <Menu.Target>
-              <ActionIcon aria-label="More conversation actions">
-                <IconDotsVertical size={17} stroke={1.7} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Box hiddenFrom="sm">
-                <Menu.Label>Details</Menu.Label>
-                <SessionDetails
-                  source={<SourceBadge source={s.source} size="xs" />}
-                  rows={[
-                    ['Connection', connection],
-                    ['Session model', s.model ?? '—'],
-                    ['Messages', formatCount(s.message_count)],
-                    ['Tokens', `${formatTokens(s.input_tokens)} in · ${formatTokens(s.output_tokens)} out`],
-                    ['Cost', formatCost(s.estimated_cost_usd)],
-                    ...(s.archived || s.hidden ? [['Status', [s.archived && 'archived', s.hidden && 'hidden'].filter(Boolean).join(', ')] as [string, string]] : []),
-                  ]}
-                  parent={s.parent_session_id && (
-                    <Anchor component={Link} to={`/chats/${encodeURIComponent(s.parent_session_id)}`} ff="monospace" fz={11}>
-                      {s.parent_session_id}
-                    </Anchor>
-                  )}
-                />
-                <Menu.Divider />
-                <Menu.Item
-                  leftSection={<IconPencil size={15} />}
-                  onClick={() => {
-                    const title = window.prompt('Conversation title', s.title ?? '');
-                    if (title !== null) patchSession.mutate({ title });
-                  }}
-                >
-                  Rename
+            <Divider orientation="vertical" mx={2} />
+            <Menu position="bottom-end" shadow="md" width={240}>
+              <Menu.Target>
+                <ActionIcon variant="subtle" color="gray" aria-label="More conversation actions">
+                  <IconDotsVertical size={17} stroke={1.7} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconFolders size={15} />} component={Link} to={`/deliverables?session=${encodeURIComponent(s.id)}`}>
+                  Artifacts from this chat
                 </Menu.Item>
-                <Menu.Item
-                  leftSection={s.pinned ? <IconPinFilled size={15} color="var(--astra-accent)" /> : <IconPin size={15} />}
-                  onClick={() => patchSession.mutate({ pinned: !s.pinned })}
-                >
-                  {s.pinned ? 'Unpin' : 'Pin'}
-                </Menu.Item>
-                <Menu.Item leftSection={<IconArchive size={15} />} onClick={() => patchSession.mutate({ archived: !s.archived })}>
-                  {s.archived ? 'Unarchive' : 'Archive'}
-                </Menu.Item>
-                <Menu.Divider />
-                <Menu.Label>Download</Menu.Label>
-                <Menu.Item leftSection={<IconFileCode size={15} />} onClick={() => void downloadConversation('json')}>
-                  JSON
-                </Menu.Item>
-                <Menu.Item leftSection={<IconFileText size={15} />} onClick={() => void downloadConversation('markdown')}>
-                  Markdown
-                </Menu.Item>
-                <Menu.Item leftSection={<IconFileText size={15} />} onClick={() => void downloadConversation('pdf')}>
-                  PDF
-                </Menu.Item>
-                <Menu.Divider />
-              </Box>
-              <Menu.Label>Activity display</Menu.Label>
-              {(['clean', 'standard', 'diagnostic'] as const).map((mode) => (
-                <Menu.Item key={mode} role="menuitemradio" aria-checked={displayMode === mode}
-                  rightSection={displayMode === mode ? '✓' : null}
-                  onClick={() => {
-                    setDisplayMode(mode);
-                    try { localStorage.setItem('astra.chat.displayMode', mode); } catch { /* Session only. */ }
-                  }}>
-                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                </Menu.Item>
-              ))}
               <Menu.Label>Conversation</Menu.Label>
               <Menu.Item leftSection={<IconEyeOff size={15} />} onClick={() => patchSession.mutate({ hidden: !s.hidden })}>
                 {s.hidden ? 'Unhide' : 'Hide from list'}
@@ -1062,29 +1016,20 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
               >
                 Delete conversation
               </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
+              </Menu.Dropdown>
+            </Menu>
+          </Group>
         </Group>
-        <TurnIdentity sessionId={sessionId} running={running} />
-        <Group gap="sm" wrap="wrap" visibleFrom="sm">
+        <Group gap="sm" wrap="wrap" mt={6}>
           <SourceBadge source={s.source} size="sm" />
-          <Badge size="sm" color={connection === 'live' ? 'green' : 'sand'} variant="light">{connection}</Badge>
-
+          <Text fz={11} c="dimmed" ff="monospace">{connection}</Text>
           <Tooltip label={`${formatTokens(s.input_tokens)} in · ${formatTokens(s.output_tokens)} out`}>
             <Text fz={11} c="dimmed">
               {formatCount(s.message_count)} msgs · {formatCost(s.estimated_cost_usd)}
             </Text>
           </Tooltip>
-          {s.archived && (
-            <Badge size="sm" variant="outline" color="gray">
-              archived
-            </Badge>
-          )}
-          {s.hidden && (
-            <Badge size="sm" variant="outline" color="gray">
-              hidden
-            </Badge>
-          )}
+          {s.archived && <Badge size="sm" variant="light" color="graphite">archived</Badge>}
+          {s.hidden && <Badge size="sm" variant="light" color="graphite">hidden</Badge>}
           {s.parent_session_id && (
             <Text fz={11} c="dimmed">
               Parent:{' '}
@@ -1094,7 +1039,74 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
             </Text>
           )}
         </Group>
-      </Stack>
+        <TurnIdentity sessionId={sessionId} running={running} />
+      </Box>
+      {connection === 'reconnecting' && (
+        <Group hiddenFrom="sm" className={classes.phoneStrip} gap={8} wrap="nowrap" role="status">
+          <span className={classes.sandDot} aria-hidden />
+          <Text size="xs" c="var(--astra-accent)" style={{ flex: 1 }}>
+            Reconnecting · attempt {reconnectAttempt}/{CHAT_RECONNECT_DELAYS_MS.length}
+          </Text>
+          <Button size="compact-xs" variant="subtle" color="sand" onClick={() => retryNowRef.current()}>Retry now</Button>
+        </Group>
+      )}
+      <Drawer
+        opened={optionsOpen}
+        onClose={() => setOptionsOpen(false)}
+        position="bottom"
+        title="Chat options"
+        size="auto"
+        radius="lg"
+        hiddenFrom="sm"
+      >
+        <Stack gap="md" pb="md">
+          <Stack gap={6}>
+            <Text className="astraLabel">Activity display</Text>
+            <ActivityModeControl sessionId={sessionId} value={displayMode} fullWidth />
+          </Stack>
+          <Stack gap={2}>
+            <SheetRow icon={IconPlus} label="New chat" onClick={() => { setOptionsOpen(false); newChat.mutate(); }} />
+            <SheetRow icon={IconFolders} label="Artifacts from this chat" to={`/deliverables?session=${encodeURIComponent(s.id)}`} />
+            <SheetRow icon={IconPencil} label="Rename" onClick={() => { setOptionsOpen(false); renameConversation(); }} />
+            <SheetRow
+              icon={s.pinned ? IconPinFilled : IconPin}
+              label={s.pinned ? 'Unpin' : 'Pin'}
+              onClick={() => patchSession.mutate({ pinned: !s.pinned })}
+            />
+            <SheetRow icon={IconArchive} label={s.archived ? 'Unarchive' : 'Archive'} onClick={() => patchSession.mutate({ archived: !s.archived })} />
+          </Stack>
+          <Stack gap={6}>
+            <Text className="astraLabel">Export</Text>
+            <Group gap={6} grow>
+              {(['markdown', 'json', 'pdf'] as const).map((format) => (
+                <Button key={format} size="sm" variant="light" color="graphite" loading={exportingFormat === format} onClick={() => void downloadConversation(format)}>
+                  {format === 'markdown' ? 'Markdown' : format.toUpperCase()}
+                </Button>
+              ))}
+            </Group>
+          </Stack>
+          <Stack gap={0}>
+            <Text className="astraLabel" mb={4}>Details</Text>
+            <SessionDetails
+              source={<SourceBadge source={s.source} size="xs" />}
+              rows={[
+                ['Connection', connection],
+                ['Session model', s.model ?? '—'],
+                ['Messages', formatCount(s.message_count)],
+                ['Tokens', `${formatTokens(s.input_tokens)} in · ${formatTokens(s.output_tokens)} out`],
+                ['Cost', formatCost(s.estimated_cost_usd)],
+                ...(s.archived || s.hidden ? [['Status', [s.archived && 'archived', s.hidden && 'hidden'].filter(Boolean).join(', ')] as [string, string]] : []),
+              ]}
+              parent={s.parent_session_id && (
+                <Anchor component={Link} to={`/chats/${encodeURIComponent(s.parent_session_id)}`} ff="monospace" fz={11}>
+                  {s.parent_session_id}
+                </Anchor>
+              )}
+            />
+            <Box px="sm"><TurnIdentity sessionId={sessionId} running={running} /></Box>
+          </Stack>
+        </Stack>
+      </Drawer>
 
       <Box style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Box style={{ flex: 1, minHeight: 0 }}>
@@ -1119,24 +1131,34 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       </Box>
       <Box style={{ maxWidth: 'var(--astra-chat-content-w)', width: '100%', margin: '0 auto' }}>
         {compaction && (
-          <Alert m="sm" color={compaction.phase === 'running' ? 'blue' : 'green'} title={compaction.phase === 'running' ? 'Compacting context' : 'Context compacted'} role="status">
-            <Group justify="space-between" wrap="wrap">
-              <Text size="sm">{compaction.message}</Text>
-              {compaction.phase === 'done' && <Button size="compact-xs" variant="subtle" onClick={() => setCompaction(null)}>Dismiss</Button>}
-            </Group>
-          </Alert>
+          <Box m="sm" role="status">
+            <Notice
+              status={compaction.phase === 'running' ? 'running' : 'completed'}
+              title={compaction.phase === 'running' ? 'Compacting context' : 'Context compacted'}
+              action={compaction.phase === 'done' ? <Button size="xs" variant="subtle" color="graphite" onClick={() => setCompaction(null)}>Dismiss</Button> : undefined}
+            >
+              {compaction.message}
+            </Notice>
+          </Box>
         )}
         {turnError && (
-          <Alert m="sm" color="red" title={turnError.recoveryAvailable ? 'Context compression exhausted' : 'Turn failed'}>
-            <Group justify="space-between" align="center" wrap="wrap">
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{turnError.message}</Text>
-              {turnError.recoveryAvailable && (
-                <Button size="xs" leftSection={<IconGitBranch size={14} />} loading={recoveringContext} onClick={() => void recoverContext()}>
+          <Box m="sm">
+            <Notice
+              status="failed"
+              title={turnError.recoveryAvailable ? 'Context compression exhausted' : 'Turn failed'}
+              action={turnError.recoveryAvailable ? (
+                <Button size="xs" variant="light" color="red" leftSection={<IconGitBranch size={14} />} loading={recoveringContext} onClick={() => void recoverContext()}>
                   Start focused continuation
                 </Button>
+              ) : (
+                <Button size="xs" variant="light" color="red" onClick={() => setDraft(RESUME_PROMPT)}>
+                  Resume from checkpoint
+                </Button>
               )}
-            </Group>
-          </Alert>
+            >
+              <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{turnError.message}</span>
+            </Notice>
+          </Box>
         )}
         {liveTps !== null && (
           <Text fz={11} c="dimmed" ff="monospace" px="sm" data-testid="live-tps">
@@ -1149,40 +1171,34 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           </Text>
         )}
         {!promptsInTranscript && livePrompts}
-        {queuedMessages.length > 0 && (
-          <Alert m="sm" color="blue" title={`${queuedMessages.length} message${queuedMessages.length === 1 ? '' : 's'} queued`} role="status">
-            <Group justify="space-between" align="center" wrap="wrap">
-              <Text size="sm">
-                {running ? 'The next message will start when this turn stops or finishes.' : 'Starting the next queued message…'}
-              </Text>
-              {running && (
-                <Button size="compact-xs" variant="subtle" color="red" onClick={() => {
-                  clearBusyTurnQueue(sessionId);
-                  setQueueState({ sessionId, messages: [] });
-                }}>Clear queue</Button>
-              )}
-            </Group>
-          </Alert>
-        )}
       </Box>
       <ChatComposer key={sessionId}
+        top={(
+          <ComposerTop
+            queued={queuedMessages}
+            onUnqueue={(id) => setQueueState({ sessionId, messages: removeBusyTurnMessage(sessionId, id) })}
+            turn={liveTurn?.sessionId === sessionId ? liveTurn.turn : null}
+            running={running}
+            dock={prefs.stepDock}
+          />
+        )}
         running={running}
         onSend={start}
         onStop={() => stopChat(sessionId)}
         onSteer={(text) => steerChat(sessionId, text)}
         onQueue={async (text) => {
           setQueueState({ sessionId, messages: enqueueBusyTurnMessage(sessionId, text) });
-          notifications.show({ color: 'blue', message: 'Message queued for the next turn' });
+          notifications.show({ color: 'teal', message: 'Message queued for the next turn' });
         }}
         onInterrupt={async (text) => {
           setQueueState({ sessionId, messages: enqueueBusyTurnMessage(sessionId, text, { front: true }) });
-          notifications.show({ color: 'blue', message: 'Stopping this turn; your message will start next' });
+          notifications.show({ color: 'teal', message: 'Stopping this turn; your message will start next' });
           try {
             await stopChat(sessionId);
           } catch (error) {
             if (!isApiError(error, 409)) {
               notifications.show({
-                color: 'yellow',
+                color: 'sand',
                 message: 'Could not stop the current turn; your message remains queued',
               });
             }

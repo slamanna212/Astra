@@ -63,7 +63,7 @@ export const Transcript = memo(function Transcript({
   reasoningEffort,
   sessionTokens = 0,
   sessionCostUsd = null,
-  activityDisplayMode = 'compact_worklog',
+  activityDisplayMode = 'standard',
   skillCommands = EMPTY_SKILL_COMMANDS,
   liveTurn = null,
   livePrompts = null,

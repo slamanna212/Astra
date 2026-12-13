@@ -22,12 +22,13 @@
   margin: 0 auto;
 }
 
+/* The user message: a solid raised surface, no border (DESIGN.md §6.1). Settings → Chat →
+   "Your messages" switches to the bot colour or a bare edge rule via data-bubble on :root. */
 .userBubble {
   max-width: 70%;
   min-width: 0;
-  background: var(--astra-primary-soft);
+  background: var(--astra-surface-raised);
   color: var(--astra-text);
-  border: 1px solid var(--astra-primary-border);
   border-radius: 14px 14px 4px 14px;
   padding: 10px 14px;
   box-shadow: none;
@@ -35,6 +36,19 @@
   line-height: 1.6;
   text-wrap: pretty;
   transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+:global(:root[data-bubble='bot']) .userBubble {
+  background: var(--astra-chrome-bg);
+  color: var(--astra-chrome-text);
+}
+
+:global(:root[data-bubble='edge']) .userBubble {
+  background: none;
+  border-radius: 0;
+  padding: 2px 12px 2px 0;
+  border-right: 2px solid var(--astra-chrome-bg);
+  text-align: right;
 }
 
 /* User text is plain, so its own line breaks and spacing are kept. */
@@ -168,152 +182,182 @@
 .danger { color: var(--astra-danger); }
 .warn { color: var(--astra-warn); }
 
-/* ---- Activity: one tinted pill per tool call or thought, notice cards ---- */
+/* ---- Activity: one step card per group (DESIGN.md §6.2) ---- */
 
 .activityStack {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   max-width: 100%;
   min-width: 0;
 }
 
-/* Status lives in three variables so each state is one rule and the colours cross-fade. */
-.toolRow {
-  --pill-bg: var(--astra-surface-sunk);
-  --pill-border: var(--astra-border);
-  --pill-icon: var(--astra-text-dim);
+.stepCard {
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--pill-border);
-  border-radius: var(--astra-radius-pill);
-  background: var(--pill-bg);
-  transition: background-color 600ms ease, border-color 600ms ease;
+  background: var(--astra-surface);
+  border-radius: var(--astra-card-radius);
+  overflow: hidden;
 }
 
-.toolRow[data-status='running'] {
-  --pill-bg: var(--astra-primary-soft);
-  --pill-border: var(--astra-primary-border);
-  --pill-icon: var(--astra-primary);
-}
-
-.toolRow[data-status='done'] {
-  --pill-bg: var(--astra-ok-soft);
-  --pill-border: var(--astra-ok-border);
-  --pill-icon: var(--astra-ok);
-}
-
-.toolRow[data-status='error'] {
-  --pill-bg: var(--astra-danger-soft);
-  --pill-border: var(--astra-danger-border);
-  --pill-icon: var(--astra-danger);
-}
-
-/* Open, the pill becomes a rounded card holding its detail. */
-.toolRow[data-opened] {
-  border-radius: 18px;
-}
-
-.toolRow[data-entering],
-.noticeCard[data-entering] {
-  animation: msgRise 240ms cubic-bezier(.2,.6,.3,1) both;
-}
-
-.noticeCard[data-entering] {
-  animation-duration: 360ms;
-}
-
-.toolHeader {
+.stepHeader,
+.stepSummary {
   display: flex;
   align-items: center;
+  gap: 10px;
   width: 100%;
   min-width: 0;
-  min-height: 34px;
-  padding: 0 14px;
-  gap: 9px;
-  border-radius: var(--astra-radius-pill);
+  padding: 10px 14px;
 }
 
-.toolRow[data-opened] .toolHeader {
-  border-radius: 18px 18px 0 0;
-}
-
-.toolHeader:focus-visible {
+.stepHeader:focus-visible,
+.stepSummary:focus-visible,
+.stepRowButton:focus-visible,
+.stepEarlier:focus-visible,
+.cleanLine:focus-visible {
   outline: none;
-  box-shadow: var(--astra-focus-ring);
+  box-shadow: inset var(--astra-focus-ring);
 }
 
-.toolIcon {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--pill-icon, var(--astra-text-dim));
-  transition: color 600ms ease;
-}
-
-.toolTitle {
-  flex: none;
-  font-family: var(--astra-font);
+.stepTitle {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--astra-text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.toolTarget,
-.thoughtPreview {
-  min-width: 0;
+.stepHeaderBar {
+  flex: none;
+  width: 110px;
+}
+
+.stepChevron {
+  flex: none;
+  color: var(--astra-text-dim);
+  transition: transform var(--astra-transition);
+}
+
+.stepChevron[data-opened] {
+  transform: rotate(180deg);
+}
+
+.stepSummaryCount {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--astra-text);
+}
+
+.stepSummaryNames {
   flex: 1 1 auto;
-  font-size: 12px;
+  min-width: 0;
+  font-family: var(--astra-font-mono);
+  font-size: 11.5px;
   color: var(--astra-text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.toolTarget {
-  font-family: var(--astra-font-mono);
-  font-size: 11.5px;
+/* Rows: status icon · tool name · target · duration, split by hairlines. */
+.stepRow {
+  min-width: 0;
+  border-top: 1px solid var(--astra-divider);
 }
 
-/* Fixed-width meta slot: the chevron and title do not shift when a live counter becomes a
-   shorter duration. */
-.toolMeta {
+.stepRow[data-status='running'] {
+  background: var(--astra-running-row);
+}
+
+.stepRow[data-entering] {
+  animation: msgRise 240ms cubic-bezier(.2,.6,.3,1) both;
+}
+
+.stepRowButton {
+  display: grid;
+  grid-template-columns: 14px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 14px;
+  text-align: left;
+  transition: background-color var(--astra-transition);
+}
+
+.stepRowButton:hover {
+  background: var(--astra-hover);
+}
+
+.stepGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--astra-text-dim);
+}
+
+.stepGlyph[data-status='done'] { color: var(--astra-ok); }
+.stepGlyph[data-status='error'] { color: var(--astra-danger); }
+.stepGlyph[data-status='running'] { color: var(--astra-primary); }
+
+.stepDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--astra-primary);
+}
+
+.stepHollow {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--astra-text-dim);
+}
+
+.stepName {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--astra-text);
+  white-space: nowrap;
+}
+
+.stepName[data-dim] {
+  color: var(--astra-text-dim);
+}
+
+.stepTarget {
+  min-width: 0;
+  font-family: var(--astra-font-mono);
+  font-size: 11.5px;
+  color: var(--astra-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stepTarget[data-sans] {
+  font-family: var(--astra-font);
+  font-size: 12px;
+}
+
+.stepAside {
+  color: var(--astra-primary-text);
+}
+
+.stepMeta {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex: none;
-  min-width: 64px;
-  margin-left: auto;
-  padding-left: 4px;
 }
 
-/* A finished call settles with a check that pops in where the spinner was. */
-.doneMark {
-  display: inline-flex;
-  flex: none;
-  color: var(--astra-ok);
-}
-
-.doneMark[data-entering] {
-  animation: pop 200ms cubic-bezier(.2,.6,.3,1) both;
-}
-
-/* Holds the check's place on thoughts and failed calls so every pill lines up. */
-.markSpacer {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-}
-
-@keyframes pop {
-  from { opacity: 0; transform: scale(.6); }
-  to { opacity: 1; transform: none; }
-}
-
-.toolDuration {
-  min-width: 34px;
-  text-align: right;
+.stepDuration {
   font-family: var(--astra-font-mono);
   font-size: 11px;
   color: var(--astra-text-dim);
@@ -321,31 +365,61 @@
   font-variant-numeric: tabular-nums;
 }
 
-.chevron {
-  flex-shrink: 0;
+.stepDuration[data-running] {
+  color: var(--astra-primary-text);
+}
+
+.stepError {
+  font-family: var(--astra-font-mono);
+  font-size: 11px;
+  color: var(--astra-danger);
+  white-space: nowrap;
+}
+
+.stepDetail {
+  padding: 2px 14px 12px 38px;
+}
+
+.runChildren {
+  padding-left: 24px;
+}
+
+.stepEarlier {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  border-top: 1px solid var(--astra-divider);
+  font-size: 12px;
   color: var(--astra-text-dim);
-  transition: transform var(--astra-transition), opacity var(--astra-transition);
 }
 
-.chevron[data-opened] {
-  transform: rotate(90deg);
+.stepEarlier:hover {
+  color: var(--astra-text);
+  background: var(--astra-hover);
 }
 
-/* With a mouse the chevron appears on hover or focus; on touch it is always there to hint the tap. */
-@media (hover: hover) and (pointer: fine) {
-  .toolHeader .chevron:not([data-opened]) {
-    opacity: 0;
-  }
-
-  .toolHeader:hover .chevron,
-  .toolHeader:focus-visible .chevron {
-    opacity: 1;
-  }
+/* Clean mode: the whole group is one summary line. */
+.cleanLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--astra-text-dim);
 }
 
-.toolBody {
-  padding: 4px 14px 12px;
-  border-top: 1px solid var(--pill-border);
+.cleanLine:hover {
+  color: var(--astra-text);
+}
+
+/* Phone: the target column drops out; name and duration stay. */
+@media (max-width: 48em) {
+  .stepHeaderBar { width: 56px; }
+  .stepTarget { display: none; }
+  .stepRowButton { grid-template-columns: 14px minmax(0, 1fr) auto; }
 }
 
 .toolSection {
@@ -362,9 +436,8 @@
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border: 1px solid var(--astra-border);
   border-radius: var(--astra-radius);
-  background: var(--astra-code-bg);
+  background: var(--astra-bg);
 }
 
 .toolError {
@@ -385,11 +458,8 @@
   overflow-wrap: anywhere;
 }
 
-.toolRow .thoughtBody {
-  margin: 0;
-  padding: 8px 14px 12px;
-  border-left: 0;
-  border-top: 1px solid var(--pill-border);
+.stepRow .thoughtBody {
+  margin: 0 14px 12px 38px;
 }
 
 .noticeCard {
@@ -398,8 +468,7 @@
   gap: 3px;
   min-width: 0;
   padding: 11px 16px 12px;
-  border: 1px solid var(--astra-accent-border);
-  border-radius: 18px;
+  border-radius: var(--astra-card-radius);
   background: var(--astra-accent-soft);
 }
 
@@ -512,11 +581,64 @@
 }
 
 .promptCard {
+  padding: 14px 16px;
+  border-radius: var(--astra-card-radius);
   background: var(--astra-surface);
 }
 
-.promptCard[data-kind='approval'] {
-  border-color: var(--astra-warn);
+.promptLabel {
+  font-family: var(--astra-font-mono);
+  font-size: var(--astra-label-size);
+  letter-spacing: var(--astra-label-tracking);
+  text-transform: uppercase;
+  color: var(--astra-accent);
+}
+
+.waitDot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--astra-accent);
+  flex: none;
+}
+
+/* Question options: raised buttons; the picked one gets a 1px inset teal ring. */
+.promptOption {
+  padding: 6px 12px;
+  border-radius: var(--astra-radius);
+  background: var(--astra-surface-raised);
+  color: var(--astra-text);
+  font-size: 13px;
+  transition: box-shadow var(--astra-transition), background-color var(--astra-transition);
+}
+
+.promptOption:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--astra-border-strong);
+}
+
+.promptOption[data-selected] {
+  box-shadow: inset 0 0 0 1px var(--astra-primary);
+}
+
+.promptOption:disabled:not([data-selected]) {
+  opacity: .55;
+}
+
+.promptCommand {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--astra-radius);
+  background: var(--astra-bg);
+  color: var(--astra-text);
+  font-family: var(--astra-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.liveStatus[data-waiting] {
+  color: var(--astra-accent);
 }
 
 .endChip {

@@ -159,8 +159,8 @@ describe('Transcript', () => {
     render(<Transcript sessionId="s1" />, { route: '/chats/s1' });
     await screen.findByText('All green.');
     const text = screen.getByTestId('transcript-scroller').textContent ?? '';
-    expect(text.indexOf('Checking first.')).toBeLessThan(text.indexOf('Ran command'));
-    expect(text.indexOf('Ran command')).toBeLessThan(text.indexOf('All green.'));
+    expect(text.indexOf('Checking first.')).toBeLessThan(text.indexOf('terminal'));
+    expect(text.indexOf('terminal')).toBeLessThan(text.indexOf('All green.'));
     // One turn: a single set of assistant actions.
     expect(screen.getAllByRole('button', { name: 'Regenerate response' })).toHaveLength(1);
   });

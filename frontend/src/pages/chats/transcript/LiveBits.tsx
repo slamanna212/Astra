@@ -1,5 +1,5 @@
-import { Badge, Box, Collapse, Group, Text, UnstyledButton } from '@mantine/core';
-import { IconBulb, IconChevronRight } from '@tabler/icons-react';
+import { Badge, Collapse, Group, Text, UnstyledButton } from '@mantine/core';
+import { IconBulb, IconChevronDown } from '@tabler/icons-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useRememberedDisclosure } from '../../../lib/disclosureMemory';
 import { useNow } from '../../../hooks/useNow';
@@ -20,34 +20,35 @@ export function ThinkingBlock({ text, thoughtKey }: { text: string; thoughtKey: 
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [text, open]);
   return (
-    <Box className={classes.toolRow} data-opened={open || undefined} data-status="running" data-kind="thinking">
-      <UnstyledButton
-        className={classes.toolHeader}
-        aria-expanded={open}
-        aria-label="Thinking"
-        onClick={(event) => { event.stopPropagation(); toggle(); }}
-      >
-        <span className={classes.toolIcon}><IconBulb size={15} stroke={1.8} /></span>
-        <Text component="span" className={`${classes.toolTitle} ${classes.shimmer}`}>Thinking</Text>
-        <span className={classes.toolMeta}>
-          <IconChevronRight size={13} className={classes.chevron} data-opened={open || undefined} />
-        </span>
-      </UnstyledButton>
-      <Collapse expanded={open}>
-        {open && (
-          <div
-            ref={bodyRef}
-            className={`${classes.thoughtBody} ${classes.thinkingLive}`}
-            onScroll={(event) => {
-              const el = event.currentTarget;
-              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-            }}
-          >
-            {text}
-          </div>
-        )}
-      </Collapse>
-    </Box>
+    <div className={classes.stepCard} data-kind="thinking">
+      <div className={classes.stepRow} data-status="running" data-opened={open || undefined} style={{ borderTop: 0 }}>
+        <UnstyledButton
+          className={classes.stepRowButton}
+          aria-expanded={open}
+          aria-label="Thinking"
+          onClick={(event) => { event.stopPropagation(); toggle(); }}
+        >
+          <span className={classes.stepGlyph} data-status="running"><IconBulb size={13} stroke={1.8} /></span>
+          <Text component="span" className={`${classes.stepName} ${classes.shimmer}`}>Thinking</Text>
+          <span />
+          <IconChevronDown size={13} className={classes.stepChevron} data-opened={open || undefined} />
+        </UnstyledButton>
+        <Collapse expanded={open}>
+          {open && (
+            <div
+              ref={bodyRef}
+              className={`${classes.thoughtBody} ${classes.thinkingLive}`}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+              }}
+            >
+              {text}
+            </div>
+          )}
+        </Collapse>
+      </div>
+    </div>
   );
 }
 
@@ -68,9 +69,12 @@ export function LiveStatusLine({ status, startedAt }: { status: LiveStatus; star
       </Group>
     );
   }
+  const waiting = status.label.startsWith('Waiting for your');
   return (
-    <Group gap={8} className={classes.liveStatus} wrap="nowrap">
-      <span className={classes.liveDots} aria-hidden><span /><span /><span /></span>
+    <Group gap={8} className={classes.liveStatus} wrap="nowrap" data-waiting={waiting || undefined}>
+      {waiting
+        ? <span className={classes.waitDot} aria-hidden />
+        : <span className={classes.liveDots} aria-hidden><span /><span /><span /></span>}
       <span role="status" aria-live="polite">{status.label}</span>
       <span className={classes.liveElapsed} aria-hidden>
         {formatElapsed(now - (startedAt ?? mountedAt))}

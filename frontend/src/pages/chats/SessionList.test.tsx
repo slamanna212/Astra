@@ -126,6 +126,32 @@ describe('SessionList', () => {
     expect(listRequestUrls[1]).toContain('cursor=c1');
   });
 
+  it('filters to running chats or chats that need you', async () => {
+    const items = [makeSession(1), makeSession(2), makeSession(3)];
+    fetchMock.mockImplementation(async (input) => {
+      const path = pathOf(input);
+      if (path === '/api/profiles/default/chat/active') {
+        return jsonResponse({
+          turns: [
+            { session_id: 's-1', operation: 'chat', waiting: false },
+            { session_id: 's-2', operation: 'chat', waiting: true },
+          ],
+        });
+      }
+      if (path === '/api/profiles/default/sessions/count') return jsonResponse({ count: 0 });
+      return jsonResponse({ items, next_cursor: null });
+    });
+    const user = userEvent.setup();
+    render(<SessionList />, { route: '/chats' });
+    await screen.findByRole('img', { name: 'Running' });
+    expect(screen.getAllByTestId('session-row')).toHaveLength(3);
+
+    await user.click(screen.getByRole('button', { name: /^Running/ }));
+    expect(screen.getAllByTestId('session-row').map((row) => row.getAttribute('href'))).toEqual(['/chats/s-1']);
+    await user.click(screen.getByRole('button', { name: /^Needs you/ }));
+    expect(screen.getAllByTestId('session-row').map((row) => row.getAttribute('href'))).toEqual(['/chats/s-2']);
+  });
+
   it('marks running and waiting chats on the source dot', async () => {
     const items = [makeSession(1), makeSession(2), makeSession(3)];
     fetchMock.mockImplementation(async (input) => {
@@ -146,12 +172,12 @@ describe('SessionList', () => {
 
     const running = await screen.findByRole('img', { name: 'Running' });
     const waiting = screen.getByRole('img', { name: 'Waiting for your input' });
-    expect(running).toHaveAttribute('data-run', 'running');
-    expect(waiting).toHaveAttribute('data-run', 'waiting');
+    expect(running).toHaveAttribute('data-status', 'running');
+    expect(waiting).toHaveAttribute('data-status', 'waiting');
     expect(running.closest('a')).toHaveAttribute('href', '/chats/s-1');
     expect(waiting.closest('a')).toHaveAttribute('href', '/chats/s-2');
     const idleRow = screen.getAllByTestId('session-row').find((row) => row.getAttribute('href') === '/chats/s-3')!;
-    expect(idleRow.querySelector('[data-run]')).toBeNull();
+    expect(idleRow.querySelector('[data-status]')).toBeNull();
   });
 
   it('shows an empty state', async () => {

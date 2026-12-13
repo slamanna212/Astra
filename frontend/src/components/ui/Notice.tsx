@@ -29,7 +29,7 @@ export function Notice({
       color={STATUS[key].color}
       icon={<StatusIcon status={key === 'running' ? 'queued' : key} label="" />}
       title={title}
-      role={key === 'failed' ? 'alert' : 'status'}
+      role={key === 'failed' ? 'alert' : 'note'}
       data-status={key}
       styles={{ icon: { marginTop: 3 }, message: { color: 'var(--astra-text-body)' } }}
       {...props}

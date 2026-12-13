@@ -185,3 +185,30 @@ export function shortTarget(item: Pick<ToolItem, 'name' | 'preview' | 'arguments
 export function firstLine(text: string): string {
   return text.trim().split('\n').find((line) => line.trim())?.trim() ?? '';
 }
+
+/** The tool's own name for a step row: `mcp__homelab__get_pvc_status` → `get_pvc_status`. */
+export function stepName(name: string | null | undefined): string {
+  if (!name) return 'tool';
+  const mcp = /^mcp__.+?__(.+)$/.exec(name);
+  return mcp ? mcp[1]! : name;
+}
+
+const ERROR_WORDS: [RegExp, string][] = [
+  [/forbidden|\b403\b/i, 'forbidden'],
+  [/unauthori[sz]ed|\b401\b/i, 'unauthorized'],
+  [/not found|no such file|\b404\b|enoent/i, 'not found'],
+  [/timed? ?out|timeout|deadline exceeded/i, 'timeout'],
+  [/permission denied|access denied|eacces/i, 'denied'],
+  [/connection refused|econnrefused|unreachable/i, 'unreachable'],
+  [/blocked/i, 'blocked'],
+  [/rate limit|too many requests|\b429\b/i, 'rate limited'],
+  [/invalid|bad request|\b400\b/i, 'invalid'],
+  [/cancel+ed|interrupted/i, 'cancelled'],
+];
+
+/** The short error word a failed step row shows in place of its duration (DESIGN.md §6.2). */
+export function errorWord(result: string | null | undefined): string {
+  if (!result) return 'failed';
+  for (const [pattern, word] of ERROR_WORDS) if (pattern.test(result)) return word;
+  return 'failed';
+}

@@ -47,7 +47,8 @@
   &[data-active] {
     --row-tint: var(--astra-selected);
     background: var(--astra-selected);
-    box-shadow: inset 2px 0 0 var(--astra-primary);
+    /* The selected rail is the bot colour (DESIGN.md §3.3). */
+    box-shadow: inset 2px 0 0 var(--astra-chrome-bg);
   }
 
   &:focus-visible {
@@ -62,42 +63,6 @@
   height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
-
-  /* Live turn: teal core with a halo that breathes outward. The only ambient motion in the list,
-     so a running chat is findable at a glance. The halo is a pseudo-element, so the 6px box —
-     and the virtualizer's row math — never changes. */
-  &[data-run='running'] {
-    background: var(--astra-primary);
-    /* Steady ring so the state still reads between breaths and against same-hue source dots. */
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--astra-primary) 35%, transparent);
-
-    &::after {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      background: var(--astra-primary);
-      animation: breathe 1.8s ease-out infinite;
-    }
-  }
-
-  /* Blocked on the user (approval/clarify): steady sand with a ring. Stillness is the point —
-     a dot that stopped breathing reads as "stopped, needs you". */
-  &[data-run='waiting'] {
-    background: var(--astra-accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--astra-accent) 35%, transparent);
-  }
-}
-
-@keyframes breathe {
-  0% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
 }
 
 @keyframes sessionIn {
@@ -106,10 +71,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot[data-run='running']::after {
-    display: none;
-  }
-
   .row[data-new] {
     animation: none;
   }
@@ -437,4 +398,53 @@
   font-family: var(--astra-font-mono);
   font-size: 11px;
   color: var(--astra-text-dim);
+}
+
+.statusSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  margin: 0 -4px;
+  flex-shrink: 0;
+}
+
+/* All / Running / Needs you. */
+.filterChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--astra-radius-pill);
+  background: transparent;
+  color: var(--astra-text-dim);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color var(--astra-transition), color var(--astra-transition);
+
+  &:hover {
+    background: var(--astra-surface-raised);
+    color: var(--astra-text);
+  }
+
+  &[data-active] {
+    background: var(--astra-surface-raised);
+    color: var(--astra-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--astra-primary);
+    outline-offset: 1px;
+  }
+}
+
+.filterCount {
+  font-family: var(--astra-font-mono);
+  font-size: 10.5px;
+  color: var(--astra-primary-text);
+
+  .filterChip[data-tone='waiting'] & {
+    color: var(--astra-accent);
+  }
 }

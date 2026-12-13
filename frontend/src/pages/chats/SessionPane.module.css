@@ -1,3 +1,26 @@
+/* The chat's own header row (desktop only; on phone the app header names the chat). */
+.header {
+  flex-shrink: 0;
+  padding: 12px var(--mantine-spacing-md) 10px;
+  border-bottom: 1px solid var(--astra-divider);
+  background: var(--astra-bg);
+}
+
+/* Phone Chat options sheet rows: ≥44px hit targets. */
+.sheetRow {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--mantine-spacing-sm);
+  border-radius: var(--astra-radius);
+  text-decoration: none;
+}
+
+.sheetRow:hover,
+.sheetRow:focus-visible {
+  background: var(--astra-surface-raised);
+}
+
 /* Shown next to the title while a turn runs. */
 .runningPill {
   flex: none;
@@ -6,6 +29,7 @@
   height: 20px;
   padding: 0 8px;
   border-radius: var(--astra-radius-pill);
+  gap: 6px;
   background: var(--astra-primary-soft);
   color: var(--astra-primary-text);
   font-size: 11px;
@@ -21,4 +45,19 @@
 
 @media (prefers-reduced-motion: reduce) {
   .runningPill { animation: none; }
+}
+
+/* Phone: one line under the app header while the stream reconnects. */
+.phoneStrip {
+  flex-shrink: 0;
+  padding: 6px var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--astra-divider);
+}
+
+.sandDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--astra-accent);
+  flex: none;
 }

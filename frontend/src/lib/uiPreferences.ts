@@ -6,7 +6,20 @@ import { useSyncExternalStore } from 'react';
  */
 export type ChatFontSize = 'sm' | 'md' | 'lg' | 'xl';
 export type BusyTurnMode = 'queue' | 'interrupt' | 'steer';
-export type ActivityDisplayMode = 'transparent_stream' | 'compact_worklog';
+/** Clean = one summary line per group; Standard = collapsed step card; Diagnostic = everything open. */
+export type ActivityDisplayMode = 'clean' | 'standard' | 'diagnostic';
+/** Settings → Chat → "Your messages" (DESIGN.md §6.1). */
+export type UserBubbleStyle = 'neutral' | 'bot' | 'edge';
+
+export const ACTIVITY_MODES: ActivityDisplayMode[] = ['clean', 'standard', 'diagnostic'];
+
+/** Older builds stored two modes; fold them onto the three. */
+function readActivityMode(value: unknown): ActivityDisplayMode | null {
+  if (value === 'clean' || value === 'standard' || value === 'diagnostic') return value;
+  if (value === 'transparent_stream') return 'diagnostic';
+  if (value === 'compact_worklog') return 'standard';
+  return null;
+}
 
 /** Point sizes the chat transcript/composer render at for each ChatFontSize setting. */
 export const CHAT_FONT_SIZES: Record<ChatFontSize, number> = { sm: 13, md: 14, lg: 16, xl: 18 };
@@ -16,6 +29,9 @@ export interface UiPreferences {
   chatFontSize: ChatFontSize;
   busyTurnMode: BusyTurnMode;
   activityDisplayMode: ActivityDisplayMode;
+  userBubble: UserBubbleStyle;
+  /** Show the StepProgress dock above the composer while a turn runs. */
+  stepDock: boolean;
 }
 
 import { profileStorageKey } from './profileScope';
@@ -25,7 +41,9 @@ const DEFAULTS: UiPreferences = {
   cronAdvancedOpen: true,
   chatFontSize: 'md',
   busyTurnMode: 'steer',
-  activityDisplayMode: 'compact_worklog',
+  activityDisplayMode: 'standard',
+  userBubble: 'neutral',
+  stepDock: true,
 };
 let current = read();
 const listeners = new Set<() => void>();
@@ -40,13 +58,19 @@ function read(): UiPreferences {
       busyTurnMode: value.busyTurnMode === 'queue' || value.busyTurnMode === 'interrupt' || value.busyTurnMode === 'steer'
         ? value.busyTurnMode
         : DEFAULTS.busyTurnMode,
-      activityDisplayMode: value.activityDisplayMode === 'compact_worklog' || value.activityDisplayMode === 'transparent_stream'
-        ? value.activityDisplayMode
-        : DEFAULTS.activityDisplayMode,
+      activityDisplayMode: readActivityMode(value.activityDisplayMode) ?? DEFAULTS.activityDisplayMode,
+      userBubble: value.userBubble === 'bot' || value.userBubble === 'edge' || value.userBubble === 'neutral'
+        ? value.userBubble
+        : DEFAULTS.userBubble,
+      stepDock: value.stepDock !== false,
     };
   } catch {
     return DEFAULTS;
   }
+}
+
+export function getUiPreferences(): UiPreferences {
+  return current;
 }
 
 export function updateUiPreferences(patch: Partial<UiPreferences>) {
@@ -64,4 +88,37 @@ export function useUiPreferences(): UiPreferences {
     () => current,
     () => DEFAULTS,
   );
+}
+
+/* ---- Per-chat activity display override (the chat header's SegmentedControl) ---- */
+const chatModeKey = (sessionId: string) => profileStorageKey(`astra.chat.displayMode.${sessionId}`);
+const chatModeListeners = new Set<() => void>();
+
+export function readChatActivityMode(sessionId: string): ActivityDisplayMode | null {
+  try {
+    return readActivityMode(localStorage.getItem(chatModeKey(sessionId)));
+  } catch {
+    return null;
+  }
+}
+
+export function setChatActivityMode(sessionId: string, mode: ActivityDisplayMode) {
+  try {
+    localStorage.setItem(chatModeKey(sessionId), mode);
+  } catch { /* Storage is optional; the choice then lasts this view only. */ }
+  chatModeListeners.forEach((listener) => listener());
+}
+
+/** This chat's activity display: its own override, else the Settings default. */
+export function useChatActivityMode(sessionId: string): ActivityDisplayMode {
+  const prefs = useUiPreferences();
+  const override = useSyncExternalStore(
+    (listener) => {
+      chatModeListeners.add(listener);
+      return () => chatModeListeners.delete(listener);
+    },
+    () => readChatActivityMode(sessionId),
+    () => null,
+  );
+  return override ?? prefs.activityDisplayMode;
 }

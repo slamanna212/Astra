@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StatusResponse } from '../../api/types';
-import { updateUiPreferences } from '../../lib/uiPreferences';
+import { getUiPreferences, updateUiPreferences } from '../../lib/uiPreferences';
 import { jsonResponse, render } from '../../test/render';
 import SettingsPage from './SettingsPage';
 
@@ -24,7 +24,7 @@ describe('SettingsPage', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
-    updateUiPreferences({ activityDisplayMode: 'transparent_stream' });
+    updateUiPreferences({ activityDisplayMode: 'standard' });
   });
 
   afterEach(() => {
@@ -91,8 +91,17 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
 
-    await user.click(screen.getByText('Compact worklog'));
-    expect(screen.getByLabelText('Chat activity display')).toBeInTheDocument();
-    expect(screen.getByText(/Tool calls and thoughts always appear inline/)).toBeInTheDocument();
+    await user.click(screen.getByText('Diagnostic'));
+    expect(getUiPreferences().activityDisplayMode).toBe('diagnostic');
+    expect(screen.getByText(/a chat's header can override it/)).toBeInTheDocument();
+  });
+
+  it('picks how your messages look', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(makeStatus()));
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByText('Edge rule'));
+    expect(getUiPreferences().userBubble).toBe('edge');
   });
 });
