@@ -1,4 +1,5 @@
 import { ActionIcon, Alert, Anchor, Badge, Box, Button, Center, Divider, Group, Loader, Menu, Stack, Text, Tooltip } from '@mantine/core';
+import { TurnIdentity } from './TurnIdentity';
 import { notifications } from '@mantine/notifications';
 import {
   IconArchive,
@@ -48,6 +49,7 @@ import { appendLiveActivity, parseLiveActivityData, type LiveActivityEvent } fro
 import { filterAndGroupSkills, type SkillCommandExchange } from '../../lib/skillSlashCommand';
 import { refreshMessages } from '../../lib/refreshMessages';
 import { Transcript } from './transcript/Transcript';
+import { WorkspaceScope } from './workspace/Workspace';
 import { ChatComposer } from './ChatComposer';
 import { ApprovalCard, ClarifyCard } from './transcript/InlinePrompts';
 import type { LiveTurn } from '../../lib/liveTurn';
@@ -981,7 +983,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
                   source={<SourceBadge source={s.source} size="xs" />}
                   rows={[
                     ['Connection', connection],
-                    ['Model', s.model ?? '—'],
+                    ['Session model', s.model ?? '—'],
                     ['Messages', formatCount(s.message_count)],
                     ['Tokens', `${formatTokens(s.input_tokens)} in · ${formatTokens(s.output_tokens)} out`],
                     ['Cost', formatCost(s.estimated_cost_usd)],
@@ -1063,14 +1065,11 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
             </Menu.Dropdown>
           </Menu>
         </Group>
+        <TurnIdentity sessionId={sessionId} running={running} />
         <Group gap="sm" wrap="wrap" visibleFrom="sm">
           <SourceBadge source={s.source} size="sm" />
           <Badge size="sm" color={connection === 'live' ? 'green' : 'sand'} variant="light">{connection}</Badge>
-          {s.model && (
-            <Text fz={11} c="dimmed">
-              {s.model}
-            </Text>
-          )}
+
           <Tooltip label={`${formatTokens(s.input_tokens)} in · ${formatTokens(s.output_tokens)} out`}>
             <Text fz={11} c="dimmed">
               {formatCount(s.message_count)} msgs · {formatCost(s.estimated_cost_usd)}
@@ -1099,6 +1098,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
 
       <Box style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Box style={{ flex: 1, minHeight: 0 }}>
+          <WorkspaceScope key={sessionId} append={text => setDraft(prev => prev ? `${prev}\n${text}` : text)}>
           <Transcript
             sessionId={sessionId}
             highlightMessageId={highlightMessageId}
@@ -1114,6 +1114,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
             livePrompts={promptsInTranscript ? livePrompts : null}
             onRetryLiveTurn={() => retryHistoryRef.current()}
           />
+          </WorkspaceScope>
         </Box>
       </Box>
       <Box style={{ maxWidth: 'var(--astra-chat-content-w)', width: '100%', margin: '0 auto' }}>

@@ -118,8 +118,25 @@ def test_review(api, monkeypatch):
                 200, json={"ref": "refs/heads/" + ref, "object": {"sha": shas[ref]}}
             )
         assert path == "/compare/" + shas["main"] + "..." + shas["feature"]
-        assert req.headers["accept"] == "application/vnd.github.diff"
-        return httpx.Response(200, text="diff --git a/test b/test\n+real")
+        assert req.headers["accept"] == "application/vnd.github+json"
+        base = {"sha": shas["main"]}
+        return httpx.Response(
+            200,
+            json={
+                "base_commit": base,
+                "merge_base_commit": base,
+                "status": "ahead",
+                "files": [
+                    {
+                        "filename": "test",
+                        "status": "added",
+                        "patch": "@@ -0,0 +1 @@\n+real",
+                        "additions": 1,
+                        "deletions": 0,
+                    }
+                ],
+            },
+        )
 
     monkeypatch.setattr(gh, "token", lambda: "fake")
     monkeypatch.setattr(gh, "transport", httpx.MockTransport(handle))
@@ -127,15 +144,29 @@ def test_review(api, monkeypatch):
     def post(action, **body):
         return c.post(URL + "/review/" + action, json=body)
 
-    data = {"repo": repo, "base": "main", "head": "feature", "title": "New feature"}
+    data = {
+        "repo": repo,
+        "base": "main",
+        "head": "feature",
+        "title": "New feature",
+        "intended": ["test"],
+    }
     assert post("diff", **(data | {"repo": "upstream/test"})).status_code == 422
     assert post("diff", **(data | {"head": "../main"})).is_client_error
 
     def review():
         diff = post("diff", **data).json()
-        assert "+real" in diff["diff"]
+        assert diff["files"][0]["lines"][-1]["text"] == "+real"
         return {"id": diff["id"], "sha": diff["sha"], "base_sha": diff["base_sha"]}
 
+    previous = review()
+    blocked = post("diff", **(data | {"intended": ["elsewhere"]})).json()
+    assert blocked["blockers"] == ["Unexpected: test", "Missing: elsewhere"]
+    assert post("approve", **previous).status_code == 409
+    rejected = {k: blocked[k] for k in ("id", "sha", "base_sha")}
+    assert post("approve", **rejected).status_code == 409
+    assert post("changes", **rejected, comment="test new:1 — out of scope").is_success
+    assert not writes
     approval = review()
     assert post("approve", **(approval | {"sha": "c" * 40})).status_code == 409
     assert post("changes", **approval, comment="Fix tests").json()["comment"] == "Fix tests"

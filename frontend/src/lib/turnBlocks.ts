@@ -12,6 +12,7 @@ import type { LiveTurn } from './liveTurn';
 export type ToolStatus = 'running' | 'pending' | 'done' | 'error';
 
 export interface SubagentItem {
+  model?: string;
   id: string;
   goal: string;
   status: 'running' | 'done' | 'error';
@@ -294,6 +295,7 @@ const SUBAGENT_FAILED = new Set(['failed', 'error', 'timeout', 'timed_out', 'can
 function applySubagentEvent(item: SubagentItem, data: Record<string, unknown>) {
   const event = str(data.event) ?? '';
   item.goal = str(data.goal) ?? item.goal;
+  if (typeof data.model === 'string') item.model = data.model;
   item.childSessionId = str(data.child_session_id) ?? item.childSessionId;
   item.toolCount = num(data.tool_count) ?? item.toolCount;
   if (event === 'subagent.tool') {

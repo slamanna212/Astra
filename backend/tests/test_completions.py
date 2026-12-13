@@ -272,17 +272,19 @@ async def test_completion_turn_marks_the_user_row_as_a_notice(
         await manager.close()
 
 
-def test_session_context_binds_the_capability_honestly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Turns bind ``async_delivery`` from the consumer's real availability."""
+@pytest.mark.parametrize("consumer_running", [True, False])
+def test_delegation_joins_in_webui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, consumer_running: bool) -> None:
     context = pytest.importorskip("gateway.session_context")
     from astra.chat import ChatManager, Turn
 
     manager = ChatManager(SimpleNamespace(hermes_home=tmp_path))
     turn = Turn(session_id="s1", message="hi", model=None, provider=None)
-    monkeypatch.setattr(completions, "delivery_available", lambda: False)
+    monkeypatch.setattr(completions, "delivery_available", lambda: consumer_running)
     tokens = manager._bind_session_context(turn)
     try:
         assert context.async_delivery_supported() is False
+        dispatch = pytest.importorskip("tools.delegate_tool_dispatch")
+        assert dispatch._resolve_async_wake_sid("s1", context.session_history_delivery_supported()) is None
         assert context.get_session_env("HERMES_SESSION_PLATFORM") == "webui"
         assert context.get_session_env("HERMES_SESSION_KEY") == "s1"
     finally:
