@@ -16,7 +16,6 @@ export function Visual({ kind, rows, onReference }: Props) {
     setSelected('');
     setHidden(hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k]);
   };
-  const max = Math.max(1, ...rows.flatMap((r) => active.map((k) => Math.abs(number(r[k]) ?? 0))));
   return (
     <Stack gap="xs">
       {kind !== 'diagram' && (
@@ -35,53 +34,6 @@ export function Visual({ kind, rows, onReference }: Props) {
         </Group>
       )}
       <div style={{ maxHeight: '38vh', overflow: 'auto' }}>
-        {kind === 'chart' &&
-          rows.map((r, i) => (
-            <div key={i}>
-              <Text size="xs" fw={600}>
-                {r[label]}
-              </Text>
-              {active.map((k) => {
-                const v = number(r[k]);
-                if (v === null) return null;
-                const key = `${r[label]} · ${k}: ${r[k]}`;
-                return (
-                  <button
-                    type="button"
-                    key={k}
-                    aria-label={key}
-                    aria-pressed={selected === key}
-                    onClick={() => setSelected(key)}
-                    style={{
-                      position: 'relative',
-                      display: 'block',
-                      textAlign: 'left',
-                      background: 'transparent',
-                      border: 'none',
-                      width: '100%',
-                      color: 'inherit',
-                      cursor: 'pointer',
-                      padding: 5,
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: 'absolute',
-                        top: 2,
-                        bottom: 2,
-                        left: `${50 + (Math.min(0, v) / max) * 50}%`,
-                        width: `${(Math.abs(v) / max) * 50}%`,
-                        minWidth: 1,
-                        background: v < 0 ? 'var(--mantine-color-red-5)' : 'var(--mantine-color-blue-5)',
-                        opacity: selected === key ? 0.55 : 0.23,
-                      }}
-                    />
-                    {k} · {r[k]}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
         {kind === 'diagram' &&
           rows.map((r, i) => (
             <Group key={i} my={6} gap="xs">

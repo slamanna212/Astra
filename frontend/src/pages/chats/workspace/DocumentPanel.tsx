@@ -16,8 +16,8 @@ export function DocumentPanel({
   const [selection, setSelection] = useState('');
   return (
     <>
-      <Button size="compact-xs" variant="subtle" onClick={() => setOpen(true)}>
-        Open workspace
+      <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setOpen(true)}>
+        Open as document
       </Button>
       <Drawer
         opened={open}

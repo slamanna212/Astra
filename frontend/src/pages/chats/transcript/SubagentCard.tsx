@@ -1,85 +1,55 @@
-import { Anchor, Badge, Group, Loader, Paper, Stack, Text, ThemeIcon } from '@mantine/core';
-import { IconCheck, IconExternalLink, IconRobot, IconX } from '@tabler/icons-react';
+import { Button, Text } from '@mantine/core';
+import { IconUsersGroup } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import type { ChildSession } from '../../../api/types';
+import { StatusIcon } from '../../../components/ui/StatusIcon';
 import { sessionTitle } from '../../../lib/format';
 import { formatToolDuration } from '../../../lib/toolDisplay';
 import { findDelegatedChildren } from '../../../lib/transcript';
-import type { SubagentItem, ToolItem } from '../../../lib/turnBlocks';
-import classes from './Transcript.module.css';
+import type { ToolItem } from '../../../lib/turnBlocks';
+import { CardFrame } from '../workspace/CardFrame';
+import classes from '../workspace/RichCard.module.css';
 
-function StatusIcon({ status }: { status: SubagentItem['status'] }) {
-  if (status === 'running') return <Loader size={14} type="oval" aria-label="Running" />;
+interface AgentRow {
+  key: string;
+  status: string;
+  goal: string;
+  /** Live activity (mono, teal) while running; the summary once done. */
+  activity?: string;
+  summary?: string;
+  meta: string[];
+  childId?: string;
+}
+
+function AgentRowView({ row }: { row: AgentRow }) {
   return (
-    <ThemeIcon
-      size={18}
-      radius="xl"
-      variant="light"
-      color={status === 'error' ? 'red' : 'green'}
-      aria-label={status === 'error' ? 'Failed' : 'Done'}
-    >
-      {status === 'error' ? <IconX size={12} /> : <IconCheck size={12} />}
-    </ThemeIcon>
+    <div className={classes.row} style={{ gridTemplateColumns: '20px minmax(0, 1fr) auto', alignItems: 'start' }} data-status={row.status}>
+      <span style={{ paddingTop: 2 }}><StatusIcon status={row.status} /></span>
+      <span style={{ minWidth: 0 }}>
+        <Text size="sm" fw={500} c="var(--astra-text)" lineClamp={2}>{row.goal}</Text>
+        {row.activity && <Text size="xs" ff="monospace" c="var(--astra-primary-text)" truncate="end">{row.activity}</Text>}
+        {row.summary && (
+          <Text size="xs" c="var(--astra-text-body)" style={{ whiteSpace: 'pre-wrap', maxHeight: 200, overflow: 'auto' }}>{row.summary}</Text>
+        )}
+        {row.meta.length > 0 && <div className={classes.mono}>{row.meta.join(' · ')}</div>}
+      </span>
+      {row.childId ? (
+        <Button
+          component={Link}
+          to={`/chats/${encodeURIComponent(row.childId)}`}
+          size="compact-xs"
+          variant="subtle"
+          color="gray"
+          onClick={(event: React.MouseEvent) => event.stopPropagation()}
+        >
+          Open
+        </Button>
+      ) : <span />}
+    </div>
   );
 }
 
-function ChildLink({ id }: { id: string }) {
-  return (
-    <Anchor
-      component={Link}
-      to={`/chats/${encodeURIComponent(id)}`}
-      size="xs"
-      onClick={(event) => event.stopPropagation()}
-      className={classes.subagentLink}
-    >
-      Open chat <IconExternalLink size={11} />
-    </Anchor>
-  );
-}
-
-function LiveSubagent({ agent }: { agent: SubagentItem }) {
-  const duration = formatToolDuration(agent.duration);
-  return (
-    <Paper withBorder radius="sm" p={8} className={classes.subagentCard} data-status={agent.status}>
-      <Group gap={8} wrap="nowrap" align="flex-start">
-        <StatusIcon status={agent.status} />
-        <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-          <Text size="sm" fw={500} lineClamp={2}>
-            {agent.goal}
-          </Text>
-          {agent.status === 'running' && agent.activity && (
-            <Text size="xs" c="dimmed" ff="monospace" truncate="end">
-              {agent.activity}
-            </Text>
-          )}
-          {agent.status !== 'running' && agent.summary && (
-            <Text size="xs" c="dimmed" lineClamp={3}>
-              {agent.summary}
-            </Text>
-          )}
-          <Group gap={8}>
-            {agent.model && (
-              <Badge size="xs" variant="outline">
-                {agent.model}
-              </Badge>
-            )}
-            {agent.toolCount > 0 && (
-              <Badge size="xs" variant="light" color="gray" radius="sm">
-                {agent.toolCount} tool call{agent.toolCount === 1 ? '' : 's'}
-              </Badge>
-            )}
-            {duration && (
-              <Text size="xs" c="dimmed" ff="monospace">
-                {duration}
-              </Text>
-            )}
-            {agent.childSessionId && <ChildLink id={agent.childSessionId} />}
-          </Group>
-        </Stack>
-      </Group>
-    </Paper>
-  );
-}
+const DONE = new Set(['completed', 'done', 'success', 'succeeded']);
 
 function goalsFromArguments(args: unknown): string[] {
   let value = args;
@@ -100,9 +70,30 @@ function goalsFromArguments(args: unknown): string[] {
   return typeof record.goal === 'string' ? [record.goal] : [];
 }
 
-/** Delegated work: one card per subagent with its live status and a link into its own chat. */
+/** Delegated work (DESIGN.md §6.5): one card, a row per subagent, a link into each child chat. */
 export function SubagentList({ item, childSessions }: { item: ToolItem; childSessions: ChildSession[] }) {
   if (item.risk) return null;
+  const rows = agentRows(item, childSessions);
+  if (!rows.length) return null;
+  const done = rows.filter((row) => DONE.has(row.status)).length;
+  const reported = rows.some((row) => row.summary !== undefined);
+  return (
+    <CardFrame
+      kind="subagents"
+      icon={IconUsersGroup}
+      title={`Subagents · ${rows.length}`}
+      meta={reported ? "Child reports aren't independently verified" : undefined}
+      aside={<Text size="xs" ff="monospace" c="dimmed">{done} of {rows.length}</Text>}
+      flush
+    >
+      <div className={classes.list}>
+        {rows.map((row) => <AgentRowView key={row.key} row={row} />)}
+      </div>
+    </CardFrame>
+  );
+}
+
+function agentRows(item: ToolItem, childSessions: ChildSession[]): AgentRow[] {
   if (item.result && !item.resultTruncated) {
     let parsed: { results?: unknown } | null = null;
     try {
@@ -110,93 +101,56 @@ export function SubagentList({ item, childSessions }: { item: ToolItem; childSes
     } catch {
       /* Fall back to the live progress events. */
     }
-    if (Array.isArray(parsed?.results) && parsed.results.length) {
-      const results = parsed.results.filter(
-        (r): r is Record<string, unknown> => !!r && typeof r === 'object',
-      );
+    if (Array.isArray(parsed?.results)) {
+      const results = parsed.results.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object');
       const tasks = goalsFromArguments(item.arguments);
-      if (results.length)
-        return (
-          <Stack gap={6}>
-            {results.slice(0, 10).map((r, i) => {
-              const child = childSessions.find((c) => c.id === r.child_session_id || c.id === r.session_id);
-              return (
-                <Paper key={i} p="xs" withBorder radius="md">
-                  <Group gap="xs">
-                    <Badge variant="light" color="gray">
-                      {String(r.status ?? 'Reported')}
-                    </Badge>
-                    <Text size="sm" fw={600}>
-                      {String(r.goal ?? tasks[i] ?? `Agent ${i + 1}`)}
-                    </Text>
-                  </Group>
-                  <Text size="xs" c="dimmed">
-                    Child report · not independently verified {typeof r.model === 'string' && `· ${r.model}`}{' '}
-                    {typeof r.duration_seconds === 'number' && `· ${r.duration_seconds}s`}
-                  </Text>
-                  {typeof r.summary === 'string' && (
-                    <Text size="sm" style={{ whiteSpace: 'pre-wrap', maxHeight: 200, overflow: 'auto' }}>
-                      {r.summary}
-                    </Text>
-                  )}
-                  {child && <ChildLink id={child.id} />}
-                </Paper>
-              );
-            })}
-          </Stack>
-        );
+      if (results.length) {
+        return results.slice(0, 10).map((r, i) => {
+          const child = childSessions.find((c) => c.id === r.child_session_id || c.id === r.session_id);
+          return {
+            key: `r${i}`,
+            status: String(r.status ?? 'completed'),
+            goal: String(r.goal ?? tasks[i] ?? `Agent ${i + 1}`),
+            summary: typeof r.summary === 'string' ? r.summary : '',
+            meta: [
+              typeof r.model === 'string' ? r.model : '',
+              typeof r.duration_seconds === 'number' ? `${r.duration_seconds}s` : '',
+            ].filter(Boolean),
+            childId: child?.id,
+          };
+        });
+      }
     }
   }
   if (item.subagents.length > 0) {
-    return (
-      <Stack gap={6}>
-        {item.subagents.map((agent) => (
-          <LiveSubagent key={agent.id} agent={agent} />
-        ))}
-      </Stack>
-    );
+    return item.subagents.map((agent) => ({
+      key: agent.id,
+      status: agent.status === 'error' ? 'failed' : agent.status === 'done' ? 'completed' : 'running',
+      goal: agent.goal,
+      activity: agent.status === 'running' ? agent.activity ?? undefined : undefined,
+      summary: agent.status !== 'running' ? agent.summary ?? undefined : undefined,
+      meta: [
+        agent.model ?? '',
+        agent.toolCount > 0 ? `${agent.toolCount} tool call${agent.toolCount === 1 ? '' : 's'}` : '',
+        formatToolDuration(agent.duration) ?? '',
+      ].filter(Boolean),
+      childId: agent.childSessionId ?? undefined,
+    }));
   }
   const children = item.timestamp !== null ? findDelegatedChildren(childSessions, item.timestamp) : [];
   if (children.length > 0) {
-    return (
-      <Stack gap={6}>
-        {children.map((child) => (
-          <Paper key={child.id} withBorder radius="sm" p={8} className={classes.subagentCard}>
-            <Group gap={8} wrap="nowrap">
-              <ThemeIcon size={18} radius="xl" variant="light" color="gray">
-                <IconRobot size={12} />
-              </ThemeIcon>
-              <Text size="sm" fw={500} truncate="end" style={{ flex: 1, minWidth: 0 }}>
-                {sessionTitle(child)}
-              </Text>
-              {child.message_count !== null && (
-                <Text size="xs" c="dimmed">
-                  {child.message_count} msgs
-                </Text>
-              )}
-              <ChildLink id={child.id} />
-            </Group>
-          </Paper>
-        ))}
-      </Stack>
-    );
+    return children.map((child) => ({
+      key: child.id,
+      status: 'completed',
+      goal: sessionTitle(child),
+      meta: child.message_count !== null ? [`${child.message_count} msgs`] : [],
+      childId: child.id,
+    }));
   }
-  const goals = goalsFromArguments(item.arguments);
-  if (goals.length === 0) return null;
-  return (
-    <Stack gap={6}>
-      {goals.map((goal, index) => (
-        <Paper key={index} withBorder radius="sm" p={8} className={classes.subagentCard}>
-          <Group gap={8} wrap="nowrap">
-            <ThemeIcon size={18} radius="xl" variant="light" color="gray">
-              <IconRobot size={12} />
-            </ThemeIcon>
-            <Text size="sm" lineClamp={2}>
-              {goal}
-            </Text>
-          </Group>
-        </Paper>
-      ))}
-    </Stack>
-  );
+  return goalsFromArguments(item.arguments).map((goal, index) => ({
+    key: `g${index}`,
+    status: item.status === 'error' ? 'failed' : item.status === 'done' ? 'completed' : 'queued',
+    goal,
+    meta: [],
+  }));
 }

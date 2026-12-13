@@ -392,7 +392,7 @@ export const ActivityGroup = memo(function ActivityGroup({
             <IconChevronRight size={14} className={classes.stepChevron} />
           </UnstyledButton>
         )}
-        {expanded && <ResearchPipeline block={block} />}
+        <ResearchPipeline block={block} />
         {expanded && hidden > 0 && (
           <UnstyledButton className={classes.stepEarlier} onClick={(event) => { event.stopPropagation(); setShowAll(true); }}>
             <IconPlus size={12} /> {hidden} earlier step{hidden === 1 ? '' : 's'}

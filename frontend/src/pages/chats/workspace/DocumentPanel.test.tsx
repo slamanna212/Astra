@@ -6,7 +6,7 @@ import { DocumentPanel } from './DocumentPanel';
 it('references only the selected draft text on explicit request', () => {
   const reference = vi.fn();
   render(<DocumentPanel title="Report" text="Initial" onReference={reference} />);
-  fireEvent.click(screen.getByText('Open workspace'));
+  fireEvent.click(screen.getByText('Open as document'));
   const draft = screen.getByLabelText('Draft') as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: 'New wording' } });
   expect(reference).not.toHaveBeenCalled();
