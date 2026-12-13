@@ -63,7 +63,8 @@ describe('BotsPage', () => {
   it('shows one card per bot with its picture and model', async () => {
     mockRoster([base, writer, researcher]);
     const BotsPage = (await import('./BotsPage')).default;
-    render(<BotsPage />);
+    const { ContextActionProbe } = await import('../../test/ContextActionProbe');
+    render(<><ContextActionProbe /><BotsPage /></>);
 
     expect(await screen.findByText('Copy Editor')).toBeInTheDocument();
     expect(screen.getByText('Tightens prose and kills adverbs.')).toBeInTheDocument();
@@ -80,7 +81,8 @@ describe('BotsPage', () => {
   it('opens another bot by loading its own document, never by client routing', async () => {
     mockRoster([base, writer]);
     const BotsPage = (await import('./BotsPage')).default;
-    render(<BotsPage />);
+    const { ContextActionProbe } = await import('../../test/ContextActionProbe');
+    render(<><ContextActionProbe /><BotsPage /></>);
 
     const otherLink = await screen.findByLabelText('Open Copy Editor');
     expect(otherLink.tagName).toBe('A');
@@ -94,7 +96,8 @@ describe('BotsPage', () => {
   it('hides bots that are marked hidden unless they are the current one', async () => {
     mockRoster([base, { ...writer, hidden: true }]);
     const BotsPage = (await import('./BotsPage')).default;
-    render(<BotsPage />);
+    const { ContextActionProbe } = await import('../../test/ContextActionProbe');
+    render(<><ContextActionProbe /><BotsPage /></>);
 
     await screen.findByText('Home');
     expect(screen.queryByText('Copy Editor')).not.toBeInTheDocument();
@@ -103,7 +106,8 @@ describe('BotsPage', () => {
   it('creates a bot from the roster', async () => {
     const fetchMock = mockRoster([base]);
     const BotsPage = (await import('./BotsPage')).default;
-    render(<BotsPage />);
+    const { ContextActionProbe } = await import('../../test/ContextActionProbe');
+    render(<><ContextActionProbe /><BotsPage /></>);
 
     const user = userEvent.setup({ delay: null });
     await user.click(await screen.findByRole('button', { name: /new bot/i }));
@@ -135,7 +139,8 @@ describe('BotsPage', () => {
   it('refuses names that would be invalid on disk', async () => {
     mockRoster([base]);
     const BotsPage = (await import('./BotsPage')).default;
-    render(<BotsPage />);
+    const { ContextActionProbe } = await import('../../test/ContextActionProbe');
+    render(<><ContextActionProbe /><BotsPage /></>);
 
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /new bot/i }));

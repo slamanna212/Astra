@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Center, Group, Loader, Modal, Stack, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { Badge, Center, Group, Loader, Modal, Stack, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { createCronJob, listCronJobs } from '../../api/cron';
 import { queryKeys } from '../../api/queryKeys';
+import { useContextAction } from '../../layout/contextAction';
 import type { CronJob } from '../../api/types';
 import { useNow } from '../../hooks/useNow';
 import { deliveryLabel, humanSchedule, jobStateBadge } from '../../lib/cron';
@@ -56,6 +57,12 @@ export function CronList({ selectedId }: { selectedId: string | undefined }) {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
+  useContextAction({
+    label: 'New scheduled task',
+    icon: IconPlus,
+    onClick: () => setCreating(true),
+    phone: { label: 'New scheduled task', icon: IconPlus, onClick: () => setCreating(true) },
+  });
   const query = useQuery({
     queryKey: queryKeys.cron.list(),
     queryFn: ({ signal }) => listCronJobs(signal),
@@ -89,9 +96,6 @@ export function CronList({ selectedId }: { selectedId: string | undefined }) {
                 {query.data.items.length} task{query.data.items.length === 1 ? '' : 's'}
               </Text>
             )}
-            <Tooltip label="Create scheduled task">
-              <ActionIcon aria-label="Create scheduled task" onClick={() => setCreating(true)}><IconPlus size={16} /></ActionIcon>
-            </Tooltip>
           </Group>
         </Group>
         <TextInput

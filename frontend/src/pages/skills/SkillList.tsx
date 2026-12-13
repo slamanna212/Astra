@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Center, Group, Loader, Modal, Stack, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
+import { Badge, Button, Center, Group, Loader, Modal, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { listSkills, saveSkill } from '../../api/skills';
 import { queryKeys } from '../../api/queryKeys';
+import { useContextAction } from '../../layout/contextAction';
 import type { SkillSummary } from '../../api/types';
 import classes from './SkillList.module.css';
 
@@ -44,6 +45,12 @@ export function SkillList({
 }) {
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  useContextAction({
+    label: 'New skill',
+    icon: IconPlus,
+    onClick: () => setCreating(true),
+    phone: { label: 'New skill', icon: IconPlus, onClick: () => setCreating(true) },
+  });
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState('');
   const [newContent, setNewContent] = useState('---\ndescription: Describe when this skill should be used.\n---\n\n# Instructions\n\n');
@@ -97,7 +104,6 @@ export function SkillList({
                 {filtered.length} / {query.data.items.length}
               </Text>
             )}
-            <Tooltip label="Create skill"><ActionIcon aria-label="Create skill" onClick={() => setCreating(true)}><IconPlus size={16} /></ActionIcon></Tooltip>
           </Group>
         </Group>
         <TextInput

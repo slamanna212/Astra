@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Badge,
   Box,
-  Button,
   Center,
   Group,
   Loader,
@@ -23,6 +22,7 @@ import { queryKeys } from '../../api/queryKeys';
 import { BotAvatar } from '../../components/BotAvatar';
 import { currentProfile, pathForProfile } from '../../lib/profileScope';
 import { BotEditor } from './BotEditor';
+import { useContextAction } from '../../layout/contextAction';
 import classes from './BotsPage.module.css';
 
 /**
@@ -44,6 +44,12 @@ export default function BotsPage() {
     next.delete('new');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
+
+  const openNew = () => {
+    setEditing(null);
+    setEditorOpen(true);
+  };
+  useContextAction({ label: 'New bot', icon: IconPlus, onClick: openNew, phone: { label: 'New bot', icon: IconPlus, onClick: openNew } });
 
   const roster = useQuery({
     queryKey: queryKeys.profiles.list,
@@ -74,15 +80,6 @@ export default function BotsPage() {
             Each bot has its own memory, skills and model. Pick one to talk to.
           </Text>
         </Stack>
-        <Button
-          leftSection={<IconPlus size={16} />}
-          onClick={() => {
-            setEditing(null);
-            setEditorOpen(true);
-          }}
-        >
-          New bot
-        </Button>
       </Group>
 
       {roster.isPending ? (

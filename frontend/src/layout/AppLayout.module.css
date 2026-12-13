@@ -48,23 +48,80 @@
   color: var(--astra-chrome-text);
 }
 
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  flex: none;
+}
+
 .brandDivider {
   font-size: 15px;
   color: var(--astra-chrome-text-dim);
-  display: none;
 }
 
 .brandSection {
   font-size: 14px;
   font-weight: 500;
   color: var(--astra-chrome-text);
-  display: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
-@media (min-width: 30em) {
-  .brandDivider,
+/* Phone: the burger/back + section name stand alone (DESIGN.md §2.2). */
+@media (max-width: 47.99em) {
+  .brand,
+  .brandDivider {
+    display: none;
+  }
+
   .brandSection {
-    display: inline;
+    font-size: 15px;
+    font-weight: 600;
+  }
+}
+
+/* The context action: same fill pair as the active nav item, so it flips with light bot colours. */
+.contextAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--astra-radius);
+  background: var(--astra-chrome-active-bg);
+  color: var(--astra-chrome-active-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+  transition: opacity var(--astra-transition), transform var(--astra-transition);
+}
+
+.contextAction:hover {
+  opacity: .92;
+}
+
+.contextAction:active {
+  transform: translateY(1px);
+}
+
+.contextAction:disabled,
+.contextAction[data-disabled] {
+  opacity: .6;
+  background: var(--astra-chrome-active-bg);
+  color: var(--astra-chrome-active-text);
+}
+
+@media (max-width: 47.99em) {
+  .contextAction {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
   }
 }
 
@@ -134,12 +191,57 @@
 @media (min-width: 48em) {
   .navItem {
     justify-content: center;
-    padding: 10px;
+    width: 42px;
+    height: 38px;
+    padding: 0;
+    margin: 0 auto 2px;
   }
+}
 
-  .navItem :global(.tabler-icon) {
-    width: 20px;
-    height: 20px;
+.navIcon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Count badge only for things that need the user: an 8px sand dot (DESIGN.md §2.5). */
+.navDot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--astra-sand-3);
+  box-shadow: 0 0 0 1.5px var(--astra-chrome-bg);
+}
+
+/* Group hairline: 28px on the rail, full width in the drawer. */
+.navRule {
+  height: 1px;
+  margin: 6px auto;
+  background: var(--astra-chrome-border);
+  width: auto;
+}
+
+@media (min-width: 48em) {
+  .navRule {
+    width: 28px;
+  }
+}
+
+/* Group labels only in the 240px drawer; no headers on the rail. */
+.navGroupLabel {
+  font-family: var(--astra-font-mono);
+  font-size: var(--astra-label-size);
+  letter-spacing: var(--astra-label-tracking);
+  text-transform: uppercase;
+  color: var(--astra-chrome-text-dim);
+  padding: 8px 10px 4px;
+}
+
+@media (min-width: 48em) {
+  .navGroupLabel {
+    display: none;
   }
 }
 
@@ -168,87 +270,80 @@
   font-weight: 500;
 }
 
-.statusCard {
-  padding: 10px;
-  border-radius: var(--astra-radius);
-  border: 1px solid var(--astra-chrome-border);
-  background-color: var(--astra-chrome-card-bg);
-  background-image:
-    radial-gradient(1px 1px at 18px 14px, var(--astra-chrome-text-dim), transparent),
-    radial-gradient(1px 1px at 88px 30px, var(--astra-chrome-border), transparent),
-    radial-gradient(1.4px 1.4px at 148px 16px, var(--astra-chrome-dot), transparent),
-    radial-gradient(1px 1px at 54px 46px, var(--astra-chrome-border), transparent);
+.profileSection {
+  padding: var(--mantine-spacing-xs);
+}
+
+.profileTrigger {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--astra-radius);
+  color: var(--astra-chrome-text);
+  transition: background-color var(--astra-transition);
+}
+
+.profileTrigger:hover {
+  background: var(--astra-chrome-hover);
 }
 
 @media (min-width: 48em) {
-  .statusCard {
-    align-items: center;
-    padding: 8px 4px;
-    border: none;
-    background: none;
+  .profileTrigger {
+    justify-content: center;
+    padding: 6px 0;
   }
 }
 
-.statusLabel {
-  font-size: 12px;
-  color: var(--astra-chrome-text-dim);
+.profileAvatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.profileDot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--astra-graphite-3);
+  box-shadow: 0 0 0 2px var(--astra-chrome-bg);
+}
+
+.profileDot[data-online='true'] {
+  background: var(--astra-status-ok-dark);
+}
+
+.profileDot[data-online='false'] {
+  background: var(--astra-status-danger-dark);
+}
+
+.profileText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
 }
 
 @media (min-width: 48em) {
-  .statusLabel {
+  .profileText {
     display: none;
   }
 }
 
-.statusDotWrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.profileName {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-@media (min-width: 48em) {
-  .statusDotWrap {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--astra-graphite-6);
-  }
-}
-
-.statusDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-@media (min-width: 48em) {
-  .statusDot {
-    width: 10px;
-    height: 10px;
-  }
-}
-
-.statusDotOk {
-  background: var(--astra-status-ok-dark);
-  box-shadow: 0 0 8px var(--astra-status-ok-dark);
-}
-
-.statusDotDown {
-  background: var(--astra-status-danger-dark);
-  box-shadow: 0 0 8px var(--astra-status-danger-dark);
-}
-
-.statusMeta {
+.profileMeta {
   font-family: var(--astra-font-mono);
   font-size: 11px;
   color: var(--astra-chrome-text-dim);
-}
-
-@media (min-width: 48em) {
-  .statusMeta {
-    display: none;
-  }
 }

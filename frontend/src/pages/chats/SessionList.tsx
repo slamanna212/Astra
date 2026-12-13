@@ -9,7 +9,6 @@ import {
   IconPencil,
   IconPin,
   IconPinFilled,
-  IconPlus,
   IconStarFilled,
   IconTrash,
 } from '@tabler/icons-react';
@@ -19,7 +18,8 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { getChildSessions } from '../../api/messages';
 import { queryKeys } from '../../api/queryKeys';
-import { countArchivedSessions, countSessions, createSession, deleteSession, getSession, listSessions, SESSION_PAGE_SIZE, updateSession } from '../../api/sessions';
+import { useEnteringSession } from '../../layout/useNewChat';
+import { countArchivedSessions, countSessions, deleteSession, getSession, listSessions, SESSION_PAGE_SIZE, updateSession } from '../../api/sessions';
 import type { ChildSession, SessionStatus, SessionSummary } from '../../api/types';
 import { KNOWN_SOURCES, presetFor, sourceColor } from '../../lib/sources';
 import { useNow } from '../../hooks/useNow';
@@ -263,20 +263,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
   const status: SessionStatus = showArchived ? 'archived' : 'active';
   const now = useNow();
   const runStates = useActiveTurns();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  // The chat just created here slides into the list once; cleared after the animation so a
-  // virtualizer remount does not replay it.
-  const [enteringId, setEnteringId] = useState<string | null>(null);
-  const create = useMutation({
-    mutationFn: () => createSession({}),
-    onSuccess: (session) => {
-      setEnteringId(session.id);
-      window.setTimeout(() => setEnteringId((id) => (id === session.id ? null : id)), 1500);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions.all });
-      navigate(`/chats/${encodeURIComponent(session.id)}`);
-    },
-  });
+  const enteringId = useEnteringSession();
 
   const preset = presetFor(sources);
   // "All" sends no source param so sessions with a source this build doesn't know still show.
@@ -448,17 +435,6 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
             opened={typeMenuOpened}
             onOpenedChange={setTypeMenuOpened}
           />
-          <ActionIcon
-            size={34}
-            variant="default"
-            className={classes.newChat}
-            loading={create.isPending}
-            onClick={() => create.mutate()}
-            aria-label="New chat"
-            title="New chat"
-          >
-            <IconPlus size={15} stroke={2} />
-          </ActionIcon>
         </Group>
         <div className={classes.headerMeta}>
           {showArchived ? (
