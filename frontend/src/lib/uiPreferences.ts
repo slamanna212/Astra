@@ -15,11 +15,14 @@ export type NotifyLevel = 'off' | 'needs_you' | 'all';
 
 export const ACTIVITY_MODES: ActivityDisplayMode[] = ['clean', 'standard', 'diagnostic'];
 
-/** Older builds stored two modes; fold them onto the three. */
+/**
+ * Older builds stored two modes; fold them onto the three. `transparent_stream` was those builds'
+ * default and was saved with every other preference change, so it is not a deliberate choice of
+ * the all-open Diagnostic view: it maps to Standard like `compact_worklog`.
+ */
 function readActivityMode(value: unknown): ActivityDisplayMode | null {
   if (value === 'clean' || value === 'standard' || value === 'diagnostic') return value;
-  if (value === 'transparent_stream') return 'diagnostic';
-  if (value === 'compact_worklog') return 'standard';
+  if (value === 'transparent_stream' || value === 'compact_worklog') return 'standard';
   return null;
 }
 

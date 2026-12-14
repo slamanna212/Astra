@@ -13,7 +13,7 @@ it('migrates the two legacy activity modes onto the three', async () => {
   localStorage.setItem(profileStorageKey('astra.ui-preferences.v1'), JSON.stringify({ activityDisplayMode: 'transparent_stream' }));
   const { useUiPreferences } = await import('./uiPreferences');
   const { renderHook } = await import('@testing-library/react');
-  expect(renderHook(() => useUiPreferences()).result.current.activityDisplayMode).toBe('diagnostic');
+  expect(renderHook(() => useUiPreferences()).result.current.activityDisplayMode).toBe('standard');
 });
 
 it('lets one chat override the default activity display', async () => {
