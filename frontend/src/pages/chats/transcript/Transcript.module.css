@@ -417,7 +417,7 @@
 
 /* Phone: the target column drops out; name and duration stay. */
 @media (max-width: 48em) {
-  .stepHeaderBar { width: 56px; }
+  .stepHeaderBar { width: 72px; }
   .stepTarget { display: none; }
   .stepRowButton { grid-template-columns: 14px minmax(0, 1fr) auto; }
 }

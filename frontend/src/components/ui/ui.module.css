@@ -126,7 +126,12 @@ button.listRow:hover {
   gap: 2px;
   height: 4px;
   width: 100%;
+  min-width: 0;
 }
+/* Many steps in a narrow bar (a phone step-card header, a list row's mini bar): thinner gaps
+   and 1px minimum segments, so 24 steps fit in 48px and never run past the bar's box. */
+.segments[data-dense] { gap: 1px; }
+.segments[data-dense] .segment { min-width: 1px; }
 .segment {
   /* Segments share the width but stop at 28px, so 2 steps don't stretch across a wide dock. */
   flex: 1 1 0;

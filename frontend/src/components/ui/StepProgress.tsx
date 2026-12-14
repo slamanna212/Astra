@@ -25,13 +25,16 @@ function orderedStates(counts: StepCounts, states?: StepState[]): StepState[] {
   ];
 }
 
+/** Above this many segments the bar packs tighter, so it fits narrow phone layouts. */
+const DENSE_FROM = 12;
+
 /** The bar alone: segmented at ≤ 24 steps, proportional sections above (DESIGN.md §6.7). */
 export function StepBar({ counts, states, width }: { counts: StepCounts; states?: StepState[]; width?: number | string }) {
   const total = Math.max(counts.total, 1);
   if (counts.total <= SEGMENT_LIMIT) {
     const list = orderedStates(counts, states);
     return (
-      <div className={classes.segments} style={{ width }} aria-hidden>
+      <div className={classes.segments} data-dense={counts.total > DENSE_FROM || undefined} style={{ width }} aria-hidden>
         {list.map((state, index) => (
           <span key={index} className={classes.segment} data-state={state} style={{ '--seg-color': SEG_COLOR[state] } as CSSProperties} />
         ))}
