@@ -38,10 +38,12 @@ import {
 } from './bodies';
 import { chartSeries, healthWord, itemState } from './rowFields';
 import classes from './RichCard.module.css';
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { currentProfile } from '../../../lib/profileScope';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { record } from './measure';
+import { observe } from './observations';
 import type { ActivityBlock } from '../../../lib/turnBlocks';
-import { adapt, csv, type Card, type Row } from './cards';
+import { csv, type Card, type Row } from './cards';
+import { implementationDraft } from './selection';
 import { Visual } from './Visual';
 import { DocumentPanel } from './DocumentPanel';
 
@@ -228,7 +230,7 @@ export function WorkspaceCard({ card, onReference }: { card: Card; onReference: 
           size="compact-sm"
           variant="light"
           disabled={!picked.length}
-          onClick={() => draft('Implement only these selected items; no publication or deployment', selected)}
+          onClick={() => onReference(implementationDraft(card, selected))}
         >
           Draft implementation<span className={classes.footerCount}>&nbsp;· {picked.length}</span>
         </Button>
@@ -256,25 +258,33 @@ export function WorkspaceCard({ card, onReference }: { card: Card; onReference: 
   );
 }
 
+import { ProjectionScope } from './projection';
+
+export function MeasuredCard({card,id}:{card:Card;id:string}) {
+  const append=useContext(Reference);
+  useEffect(()=>{ if (append) record('rendered',id); },[append,id]);
+  if (!append) return null;
+  const used=()=>record('interacted',id);
+  return <div onClickCapture={used} onChangeCapture={used}>
+    <WorkspaceCard card={card} onReference={append} />
+  </div>;
+}
+
 export function WorkspaceResults({ block }: { block: ActivityBlock }) {
-  const append = useContext(Reference);
-  const cards = useMemo(
-    () =>
-      block.items.flatMap((item) => {
-        if (item.kind !== 'tool' || !item.result || !item.name || item.risk || item.resultTruncated)
-          return [];
-        const card = adapt(item.name, item.result, item.arguments);
-        if (!card || (currentProfile !== 'default' && card.kind === 'memory')) return [];
-        return [{ key: item.key, card: { ...card, source: card.source ?? item.name } }];
-      }),
-    [block],
-  );
-  if (!append || !cards.length) return null;
-  return (
-    <>
-      {cards.map(({ key, card }) => (
-        <WorkspaceCard key={key} card={card} onReference={append} />
-      ))}
-    </>
-  );
+  const session = useContext(ProjectionScope);
+  const observations = useMemo(()=>block.items.flatMap(item=>{
+    const result=item.kind==='tool' && observe(item);
+    return result ? [result] : [];
+  }),[block]);
+  useEffect(()=>{
+    for (const {key,card} of observations) {
+      const id=`${session}:${key}`;
+      record('eligible',id);
+      if (!card) record('rejected',id);
+    }
+  },[observations,session]);
+  return <>{observations.map(({key,card})=>{
+    if (!card || (session && ['sources','tracker'].includes(card.kind))) return null;
+    return <MeasuredCard key={key} id={`${session}:${key}`} card={card}/>;
+  })}</>;
 }

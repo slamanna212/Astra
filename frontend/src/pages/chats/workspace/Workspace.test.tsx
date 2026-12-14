@@ -14,5 +14,7 @@ it('drafts only the selected plan item with no auto send', () => {
   expect(draft).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Draft implementation'));
   expect(draft.mock.calls[0]?.[0]).toContain('Second');
+  expect(draft.mock.calls[0]?.[0]).toContain('ItemId');
+  expect(draft.mock.calls[0]?.[0]).toContain('no publication or deployment');
   expect(draft.mock.calls[0]?.[0]).not.toContain('First');
 });

@@ -265,6 +265,7 @@ def _webui_toolsets(config: dict[str, Any]) -> list[str] | None:
 class ChatManager:
     def __init__(self, settings: Settings, *, max_workers: int = 4, max_cached_agents: int = 16) -> None:
         self._settings = settings
+        self.workspace_policy: str | None = None
         self._profile_name = _profile_name(settings.hermes_home)
         directory = getattr(settings, 'data_dir', settings.hermes_home / 'astra-ui')
         if directory == settings.hermes_home / 'astra-ui':
@@ -850,6 +851,8 @@ class ChatManager:
             "clarify_callback": lambda question, choices=None, *args: self._clarify_callback(turn, question, choices),
             "gateway_session_key": turn.session_id,
         }
+        if self.workspace_policy:
+            agent_kwargs["ephemeral_system_prompt"] = self.workspace_policy
         agent = agent_class()(**_supported(agent_class().__init__, agent_kwargs))
         self._wire_agent_callbacks(agent, turn, interim_messages=interim_messages)
         with self._cache_lock:

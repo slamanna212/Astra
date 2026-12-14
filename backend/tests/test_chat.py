@@ -256,6 +256,46 @@ async def test_turn_fans_out_clarify_approval_late_steer_and_commits(base_settin
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(("message", "rule"), [
+    ("What steps would you recommend for the migration?", "plan for proposed steps"),
+    ("How are the API and worker doing?", "multi-item status"),
+    ("Compare median times: A took 20 ms and B took 35 ms.", "measured numbers only"),
+    ("What does DNS mean?", "simple answers in prose"),
+])
+async def test_fresh_chat_workspace_policy(base_settings, fake_hermes, monkeypatch, message, rule):
+    """Check first-turn inputs, not a simulated model's choice of tool."""
+    from dataclasses import replace
+
+    from astra.app import create_app
+
+    registered = {}
+    registry = types.SimpleNamespace(register=registered.update)
+    monkeypatch.setitem(sys.modules, "model_tools", types.SimpleNamespace(registry=registry))
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(FakeSessionDB, "get_messages_as_conversation", lambda *_: [])
+    received = []
+
+    def capture(self, user_message, conversation_history, persist_user_message, **kwargs):
+        received.append((user_message, conversation_history, persist_user_message))
+        return "ok"
+
+    monkeypatch.setattr(FakeAgent, "run_conversation", capture)
+    app = create_app(replace(base_settings, hermes_src=base_settings.hermes_home), worker=True)
+    async with app.router.lifespan_context(app):
+        manager = app.state.ctx.chat
+        await manager.start("fresh", message, model=None, provider=None)
+        queue, _ = await manager.subscribe("fresh")
+        await next_named(queue, "done")
+        assert received == [(message, [], message)]
+        assert registered["name"] == "present_workspace"
+        policy = FakeAgent.instances[0].ephemeral_system_prompt
+        assert registered["name"] in policy and rule in policy
+        assert "tracker" in policy and "Item, Status, ItemId" in policy
+        assert "copied exactly from user-selected rows" in policy
+        assert "never infer release authority" in policy
+
+
+@pytest.mark.anyio
 async def test_stop_interrupts_the_agent(base_settings, fake_hermes):
     manager = ChatManager(base_settings, max_workers=1)
     await manager.start("session-1", "go", model=None, provider=None)

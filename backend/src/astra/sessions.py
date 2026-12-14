@@ -128,6 +128,30 @@ def _row_to_dict(row: sqlite3.Row, fields: Sequence[str]) -> dict[str, Any]:
     return out
 
 
+def delegated_sql(schema: Schema) -> str:
+    """Hermes gateway delegates inherit source; forks and compressions lack the creation marker."""
+    terms = []
+    if schema.has("sessions", "source"):
+        terms.append("COALESCE(source, '') = 'subagent'")
+    if schema.has("sessions", "model_config"):
+        terms.append(
+            "CASE WHEN json_valid(model_config) THEN json_extract(model_config, '$._delegate_from') END IS NOT NULL"
+        )
+    return f"({' OR '.join(terms)})" if terms else "0"
+
+
+def _source_filter(schema: Schema, sources: Sequence[str], args: list[Any]) -> str:
+    # All (no sources) nests delegates. Explicit subagent selection lists them flat.
+    delegated = delegated_sql(schema)
+    if not sources or not schema.has("sessions", "source"):
+        return f"NOT {delegated}"
+    args.extend(sources)
+    selected = f"source IN ({', '.join('?' for _ in sources)})"
+    if "subagent" in sources:
+        return f"({selected} OR {delegated})"
+    return f"{selected} AND NOT {delegated}"
+
+
 def build_list_query(schema: Schema, params: ListParams) -> tuple[str, list[Any]]:
     """Return (sql, args). Exposed for EXPLAIN QUERY PLAN in tests/bench."""
     if not schema.has("sessions", "id"):
@@ -137,15 +161,7 @@ def build_list_query(schema: Schema, params: ListParams) -> tuple[str, list[Any]
     where: list[str] = []
     args: list[Any] = []
 
-    if params.sources and schema.has("sessions", "source"):
-        where.append(f"source IN ({', '.join('?' for _ in params.sources)})")
-        args.extend(params.sources)
-    elif schema.has("sessions", "source"):
-        # Default listing (no explicit source filter): hide delegate_task subagent
-        # sessions here — the sidebar renders them nested under their parent instead
-        # of as top-level rows. An explicit ?source=subagent filter still returns
-        # them, flat, same as before.
-        where.append("COALESCE(source, '') != 'subagent'")
+    where.append(_source_filter(schema, params.sources, args))
     if params.status == "active":
         if schema.has("sessions", "archived"):
             where.append("COALESCE(archived, 0) = 0")
@@ -179,15 +195,12 @@ def _child_counts(conn: sqlite3.Connection, schema: Schema, ids: Sequence[str]) 
     Kept separate from ``build_list_query`` (rather than a correlated subquery there) so the
     main list query's plan stays a single scan (see ``test_query_plan_is_single_scan``).
 
-    Scoped to ``source = 'subagent'`` rows only: ``parent_session_id`` is also set on forked and
-    context-compression child sessions, but those already appear as their own top-level rows
-    (only subagent sessions are excluded from the default listing, see ``build_list_query``), so
-    counting them here would double them into the sidebar's sub-agent badge/nesting.
+    Forks and compression continuations also have parents, but are not delegates.
     """
     if not ids or not schema.has("sessions", "parent_session_id"):
         return {}
     placeholders = ", ".join("?" for _ in ids)
-    source_filter = " AND source = 'subagent'" if schema.has("sessions", "source") else ""
+    source_filter = f" AND {delegated_sql(schema)}"
     rows = conn.execute(
         f"SELECT parent_session_id, COUNT(*) AS n FROM sessions "
         f"WHERE parent_session_id IN ({placeholders}){source_filter} GROUP BY parent_session_id",
@@ -294,11 +307,7 @@ def count_sessions_by_status(
     """
     where: list[str] = []
     args: list[Any] = []
-    if sources and schema.has("sessions", "source"):
-        where.append(f"source IN ({', '.join('?' for _ in sources)})")
-        args.extend(sources)
-    elif schema.has("sessions", "source"):
-        where.append("COALESCE(source, '') != 'subagent'")
+    where.append(_source_filter(schema, sources, args))
     if status == "active":
         if schema.has("sessions", "archived"):
             where.append("COALESCE(archived, 0) = 0")
