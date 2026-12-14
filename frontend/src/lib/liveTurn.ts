@@ -1,7 +1,7 @@
 import type { LiveActivityEvent } from './liveActivity';
 import type { Message } from '../api/types';
 import { toolTitle } from './toolDisplay';
-import { buildLiveBlocks, type TurnBlock } from './turnBlocks';
+import { buildLiveBlocks, type ActivityBlock, type TurnBlock } from './turnBlocks';
 import type { StepCounts } from '../components/ui/stepCounts';
 
 /** Client-side placeholder for the turn currently streaming into the transcript. It exists so the
@@ -80,14 +80,23 @@ export function isLiveAnswerCanonical(messages: Message[], liveTurn: LiveTurn | 
   return canonical.length > 0 && liveTurn.answer.startsWith(canonical);
 }
 
-/** Step counts for the turn in flight, from its tool calls. */
-export function liveStepCounts(turn: LiveTurn | null): StepCounts | null {
-  if (!turn) return null;
-  const tools = buildLiveBlocks(turn).flatMap((block) => block.kind === 'activity'
+/** Step counts from the tool calls in a turn's blocks (the "X of Y steps" pattern). */
+export function blockStepCounts(blocks: TurnBlock[]): StepCounts | null {
+  const tools = blocks.flatMap((block) => block.kind === 'activity'
     ? block.items.filter((item) => item.kind === 'tool') : []);
   if (!tools.length) return null;
   const done = tools.filter((item) => item.status === 'done').length;
   const failed = tools.filter((item) => item.status === 'error').length;
   return { done, failed, running: tools.length - done - failed, total: tools.length };
+}
+
+/**
+ * Step counts for the turn in flight. `leading` is the saved activity group a continued turn
+ * carries (Transcript hands it to the live row), so the composer dock and the transcript agree.
+ */
+export function liveStepCounts(turn: LiveTurn | null, leading: ActivityBlock | null = null): StepCounts | null {
+  if (!turn) return null;
+  const live = buildLiveBlocks(turn);
+  return blockStepCounts(leading ? [leading, ...live] : live);
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { deriveLiveStatus, type LiveTurn } from './liveTurn';
-import { buildLiveBlocks } from './turnBlocks';
+import { deriveLiveStatus, liveStepCounts, type LiveTurn } from './liveTurn';
+import { buildLiveBlocks, type ActivityBlock } from './turnBlocks';
 
 function turn(overrides: Partial<LiveTurn> = {}): LiveTurn {
   return { userText: 'Question', answer: '', reasoning: '', events: [], state: 'running', ...overrides };
@@ -29,5 +29,23 @@ describe('deriveLiveStatus', () => {
   it('marks failures as errors so they are not shown with a spinner', () => {
     expect(deriveLiveStatus(turn({ state: 'failed' }), []).tone).toBe('error');
     expect(deriveLiveStatus(turn(), []).tone).toBe('active');
+  });
+});
+
+describe('liveStepCounts', () => {
+  const running = turn({ userText: null, events: [{ kind: 'tool', data: { event: 'tool.started', name: 'terminal' } }] });
+
+  it('counts only the live steps of a fresh turn', () => {
+    expect(liveStepCounts(running)).toEqual({ done: 0, failed: 0, running: 1, total: 1 });
+  });
+
+  it('includes the saved steps a continued turn carries, as the transcript does', () => {
+    const saved = buildLiveBlocks(turn({ events: [
+      { kind: 'tool', data: { event: 'tool.started', name: 'terminal' } },
+      { kind: 'tool', data: { event: 'tool.completed', name: 'terminal' } },
+    ] })).find((block): block is ActivityBlock => block.kind === 'activity')!;
+    const savedTools = saved.items.filter((item) => item.kind === 'tool').length;
+    expect(liveStepCounts(running, saved)?.total).toBe(savedTools + 1);
+    expect(liveStepCounts(running, saved)?.running).toBe(1);
   });
 });

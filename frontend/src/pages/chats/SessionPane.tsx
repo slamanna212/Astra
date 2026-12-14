@@ -61,6 +61,7 @@ import { useNewChat } from '../../layout/useNewChat';
 import { useMediaQuery } from '@mantine/hooks';
 import { ApprovalCard, ClarifyCard } from './transcript/InlinePrompts';
 import type { LiveTurn } from '../../lib/liveTurn';
+import type { ActivityBlock } from '../../lib/turnBlocks';
 import classes from './SessionPane.module.css';
 
 const EMPTY_SKILL_COMMANDS: SkillCommandExchange[] = [];
@@ -146,6 +147,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     messages: loadBusyTurnQueue(sessionId),
   }));
   const [liveTurn, setLiveTurn] = useState<{ sessionId: string; turn: LiveTurn } | null>(null);
+  const [liveLeading, setLiveLeading] = useState<ActivityBlock | null>(null);
   const liveTurnRef = useRef<LiveTurn | null>(null);
   const sendingRef = useRef(false);
   const sendGeneration = useRef(0);
@@ -1125,6 +1127,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
             liveTurn={liveTurn?.sessionId === sessionId ? liveTurn.turn : null}
             livePrompts={promptsInTranscript ? livePrompts : null}
             onRetryLiveTurn={() => retryHistoryRef.current()}
+            onLeadingChange={setLiveLeading}
           />
           </WorkspaceScope>
         </Box>
@@ -1178,6 +1181,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
             queued={queuedMessages}
             onUnqueue={(id) => setQueueState({ sessionId, messages: removeBusyTurnMessage(sessionId, id) })}
             turn={liveTurn?.sessionId === sessionId ? liveTurn.turn : null}
+            leading={liveLeading}
             running={running}
             dock={prefs.stepDock}
           />

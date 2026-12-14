@@ -68,6 +68,7 @@ export const Transcript = memo(function Transcript({
   liveTurn = null,
   livePrompts = null,
   onRetryLiveTurn,
+  onLeadingChange,
 }: {
   sessionId: string;
   highlightMessageId?: number;
@@ -83,6 +84,8 @@ export const Transcript = memo(function Transcript({
   /** Clarify/approval cards for the live turn, rendered where the turn paused. */
   livePrompts?: ReactNode;
   onRetryLiveTurn?: () => void;
+  /** The saved activity a continued live turn carries, so the composer dock counts it too. */
+  onLeadingChange?: (leading: ActivityBlock | null) => void;
 }) {
   const navigate = useNavigate();
   const initialParam = useMemo<PageParam>(
@@ -150,6 +153,12 @@ export const Transcript = memo(function Transcript({
     }
     return { rows: [...canonicalRows.slice(0, -1), { ...tail, last: false }], leading: null, avatar: false };
   }, [canonicalRows, liveContinues]);
+
+  const liveLeading = liveVisible && liveTurn ? continuation.leading : null;
+  useEffect(() => {
+    onLeadingChange?.(liveLeading);
+  }, [liveLeading, onLeadingChange]);
+  useEffect(() => () => onLeadingChange?.(null), [onLeadingChange]);
 
   const rows = useMemo<Row[]>(() => {
     const list = continuation.rows.slice();

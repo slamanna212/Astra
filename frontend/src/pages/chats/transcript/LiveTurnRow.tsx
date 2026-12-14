@@ -2,7 +2,7 @@ import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { Notice } from '../../../components/ui/Notice';
 import { StepProgress } from '../../../components/ui/StepProgress';
 import { useMemo, useState, type ReactNode } from 'react';
-import { deriveLiveStatus, type LiveTurn } from '../../../lib/liveTurn';
+import { blockStepCounts, deriveLiveStatus, type LiveTurn } from '../../../lib/liveTurn';
 import { buildLiveBlocks, type ActivityBlock, type TurnBlock } from '../../../lib/turnBlocks';
 import { AssistantFrame, BlockView, type BlockContext } from './AssistantBlockRow';
 import { LiveStatusLine } from './LiveBits';
@@ -20,13 +20,8 @@ function mergeLeading(blocks: TurnBlock[], leading: ActivityBlock | null): TurnB
 
 /** The inline "X of Y steps" (DESIGN.md §5.1): Clean mode only, where step cards fold to one line. */
 function TaskProgress({ blocks, title }: { blocks: TurnBlock[]; title?: string }) {
-  const tools = blocks.flatMap((block) => block.kind === 'activity'
-    ? block.items.filter((item) => item.kind === 'tool') : []);
-  if (!tools.length) return null;
-  const done = tools.filter((item) => item.status === 'done').length;
-  const failed = tools.filter((item) => item.status === 'error').length;
-  const running = tools.length - done - failed;
-  return <StepProgress counts={{ done, failed, running, total: tools.length }} title={title} />;
+  const counts = blockStepCounts(blocks);
+  return counts ? <StepProgress counts={counts} title={title} /> : null;
 }
 
 export function LiveTurnRow({
