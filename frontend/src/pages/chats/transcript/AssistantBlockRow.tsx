@@ -31,12 +31,15 @@ export function BlockView({
   context,
   pendingIsRunning,
   streaming = false,
+  latestTurn = false,
 }: {
   block: TurnBlock;
   context: BlockContext;
   pendingIsRunning: boolean;
   /** The text block the model is still writing: re-parse only its last block, with a caret. */
   streaming?: boolean;
+  /** The block belongs to the newest turn (its step cards start open). */
+  latestTurn?: boolean;
 }) {
   if (block.kind === 'text') {
     if (streaming) return <StreamingMarkdown text={block.text} sessionId={context.sessionId} />;
@@ -59,6 +62,7 @@ export function BlockView({
         pendingIsRunning={pendingIsRunning}
         childSessions={context.childSessions}
         mode={context.activityDisplayMode === 'diagnostic' ? 'diagnostic' : 'standard'}
+        latestTurn={latestTurn}
       />
       {children}
     </>
@@ -132,7 +136,7 @@ export const AssistantBlockRow = memo(function AssistantBlockRow({
       } : undefined}
     >
       <AssistantFrame avatar={entry.first}>
-        <BlockView block={entry.block} context={context} pendingIsRunning={running && entry.latestTurn} />
+        <BlockView block={entry.block} context={context} pendingIsRunning={running && entry.latestTurn} latestTurn={entry.latestTurn} />
         {actionMessage && (
           <>
             <TurnEnding finishReason={actionMessage.finish_reason} />

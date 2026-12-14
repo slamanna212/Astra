@@ -67,6 +67,7 @@ export function LiveTurnRow({
               block={block}
               context={context}
               pendingIsRunning={active}
+              latestTurn
               streaming={active && index === lastIndex && block.kind === 'text'}
             />
           ))}

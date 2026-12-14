@@ -305,20 +305,24 @@ function RowView({ row, pendingIsRunning, childSessions, detailOpen }: {
 
 /**
  * One step card per activity group (DESIGN.md §6.2): a header with status, title, `X of Y` and
- * the step bar, then tool rows. Live groups start open; a finished saved group collapses to one
- * line in Standard (failed rows stay visible) and opens fully in Diagnostic.
+ * the step bar, then tool rows. Live groups and the newest turn's groups start open and stay open
+ * (never auto-collapsed); older saved groups load as one line in Standard (failed rows stay
+ * visible) and open fully in Diagnostic.
  */
 export const ActivityGroup = memo(function ActivityGroup({
   block,
   pendingIsRunning,
   childSessions,
   mode = 'standard',
+  latestTurn = false,
 }: {
   block: ActivityBlock;
   /** Calls without a result are still executing (the newest turn while a turn runs). */
   pendingIsRunning: boolean;
   childSessions: ChildSession[];
   mode?: StepCardMode;
+  /** Groups of the newest turn start open, so the live card doesn't collapse when history takes over. */
+  latestTurn?: boolean;
 }) {
   const tools = block.items.filter((item): item is ToolItem => item.kind === 'tool');
   const notices = block.items.filter((item): item is NoticeItem => item.kind === 'notice');
@@ -326,7 +330,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   const { counts, states, seconds } = groupCounts(block, pendingIsRunning);
   const live = counts.running > 0 || (pendingIsRunning && counts.total > counts.done + counts.failed);
   const diagnostic = mode === 'diagnostic';
-  const [open, toggle] = useRememberedDisclosure(`group:${block.key}:${mode}`, live || diagnostic);
+  const [open, toggle] = useRememberedDisclosure(`group:${block.key}:${mode}`, live || diagnostic || latestTurn, true);
   const [showAll, setShowAll] = useState(false);
   const noticeCards = notices.map((item) => <NoticeCard key={item.key} item={item} live={pendingIsRunning} />);
 

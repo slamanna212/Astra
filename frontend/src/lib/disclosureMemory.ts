@@ -17,8 +17,15 @@ function remember(key: string, value: boolean) {
   }
 }
 
-export function useRememberedDisclosure(key: string, defaultOpen: boolean): [boolean, () => void] {
+/**
+ * `sticky`: once the default has been open, keep it open even after the default turns false (a
+ * live group between two tool calls, or the previous turn once a new one starts). Things that
+ * snap shut and reopen on their own are jarring; only the reader closes them.
+ */
+export function useRememberedDisclosure(key: string, defaultOpen: boolean, sticky = false): [boolean, () => void] {
   const [local, setLocal] = useState<{ key: string; open: boolean } | null>(null);
+  // Idempotent write during render: the latch must hold on the very next render.
+  if (sticky && defaultOpen && local?.key !== key && !remembered.has(key)) remember(key, true);
   const stored = remembered.get(key);
   const open = local?.key === key ? local.open : (stored ?? defaultOpen);
   const toggle = useCallback(() => {
