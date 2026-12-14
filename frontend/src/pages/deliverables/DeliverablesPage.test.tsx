@@ -86,3 +86,19 @@ it('refuses decisions once the review has expired', async () => {
   expect(screen.getByRole('button', { name: 'Approve and create PR' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Request changes' })).toBeDisabled();
 });
+
+it('reviews an already-open PR in place and merges it at the reviewed commit', async () => {
+  const fetcher = vi.fn(async (url: string, _init?: RequestInit) => jsonResponse(
+    url.endsWith('/diff') ? { ...decision, pr: 206, blockers: [], files: [{ path: 'workloads/hermes/deployment.yaml', status: 'modified', lines: [{ old: 373, text: '-a' }, { new: 373, text: '+b' }] }], expires_at: Date.now() / 1000 + 600 }
+      : url.endsWith('/approve') ? { url: 'https://github.com/slamanna212/HomelabArgoCD/pull/206', merged: 'f'.repeat(40) } : {}));
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) =>
+    String(url).endsWith('/deliverables') ? Promise.resolve(jsonResponse([])) : fetcher(url, init)));
+  render(<DeliverablesPage />, { route: '/deliverables?tab=review&repo=slamanna212/HomelabArgoCD&head=bump&base=main&title=Bump&pr=206' });
+  const dialog = await screen.findByRole('dialog', { name: 'New review' });
+  expect(within(dialog).getByText('Pull request #206')).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Load diff' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve and merge' }));
+  expect(await screen.findByText(/Merged PR #206 at bbbbbbb as fffffff/)).toBeVisible();
+  expect(body(fetcher, '/diff')).toMatchObject({ pr: 206, intended: [], deletions: [] });
+  expect(body(fetcher, '/approve')).toEqual(decision);
+});

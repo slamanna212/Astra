@@ -56,10 +56,16 @@ function NewReview({
   const [form, setForm] = useState(initial);
   const [intended, setIntended] = useState('');
   const [deletions, setDeletions] = useState('');
-  const labels: Record<keyof Proposal, string> = { repo: 'Repository', base: 'Base branch', head: 'Head branch', title: 'Pull request title' };
+  const labels: Record<'repo' | 'base' | 'head' | 'title', string> = { repo: 'Repository', base: 'Base branch', head: 'Head branch', title: 'Pull request title' };
+  const ready = [form.repo, form.base, form.head, form.title].every((v) => v.trim());
   return (
     <Modal opened={opened} onClose={onClose} title="New review" centered size="lg">
       <Stack>
+        {form.pr && (
+          <Notice title={`Pull request #${form.pr}`}>
+            Reviewing the open PR. Request changes posts your notes on it; approving merges it at the reviewed commit.
+          </Notice>
+        )}
         <Group grow>
           <TextInput label={labels.repo} value={form.repo} onChange={(e) => setForm({ ...form, repo: e.currentTarget.value })} data-autofocus />
           <TextInput label={labels.title} value={form.title} onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
@@ -70,7 +76,9 @@ function NewReview({
         </Group>
         <Textarea
           label="Intended paths"
-          description="One per line, including deletions and both sides of renames. Anything else blocks approval."
+          description={form.pr
+            ? 'Optional for an open PR. If you list paths, anything else blocks approval.'
+            : 'One per line, including deletions and both sides of renames. Anything else blocks approval.'}
           autosize
           minRows={3}
           value={intended}
@@ -89,7 +97,7 @@ function NewReview({
           <Button variant="subtle" color="gray" onClick={onClose}>Cancel</Button>
           <Button
             loading={loading}
-            disabled={!Object.values(form).every((v) => v.trim())}
+            disabled={!ready}
             onClick={() => onLoad(form, paths(intended), paths(deletions))}
           >
             Load diff
@@ -187,10 +195,11 @@ export function ReviewTab({
     base: params.get('base') ?? 'main',
     head: prefill ?? '',
     title: params.get('title') ?? '',
+    ...(Number(params.get('pr')) > 0 ? { pr: Number(params.get('pr')) } : {}),
   });
   const [notes, setNotes] = useState<Notes>({});
   const [fileIndex, setFileIndex] = useState(0);
-  const [outcome, setOutcome] = useState<{ url?: string; changes?: boolean } | null>(null);
+  const [outcome, setOutcome] = useState<{ url?: string; changes?: boolean; merged?: string } | null>(null);
   useContextAction(active ? { label: 'New review', icon: IconPlus, onClick: () => setCreating(true) } : null);
 
   const diff = useMutation({
@@ -206,13 +215,13 @@ export function ReviewTab({
   const decide = useMutation({
     mutationFn: (input: { action: 'changes' | 'approve'; comment?: string }) => {
       const { id, sha, base_sha } = diff.data!;
-      return apiFetch<{ url?: string; comment?: string }>(`${REVIEW}/${input.action}`, {
+      return apiFetch<{ url?: string; comment?: string; merged?: string }>(`${REVIEW}/${input.action}`, {
         method: 'POST',
         body: { id, sha, base_sha, comment: input.comment },
       });
     },
     onSuccess: (result, input) => {
-      setOutcome(input.action === 'approve' ? { url: result.url } : { changes: true });
+      setOutcome(input.action === 'approve' ? { url: result.url, merged: result.merged } : { changes: true, url: result.url });
       setAsking(false);
       setNotes({});
     },
@@ -269,7 +278,7 @@ export function ReviewTab({
           title="No review open"
           action={<Button size="xs" variant="light" onClick={() => setCreating(true)}>New review</Button>}
         >
-          Load a branch's diff against its base to read it, note lines, and approve or send it back. Approving opens a pull request; nothing merges.
+          Load a branch's diff against its base to read it, note lines, and approve or send it back. Approving a branch opens a pull request; approving an open PR merges it.
         </EmptyState>
       </Stack>
     );
@@ -307,13 +316,19 @@ export function ReviewTab({
           This review expired after 15 minutes. Reload the diff to decide on the current commit.
         </Notice>
       )}
-      {outcome?.url && (
+      {outcome?.url && !outcome.changes && (
         <Notice status="completed" action={<Anchor href={outcome.url} target="_blank" rel="noreferrer noopener" size="sm">View PR ↗</Anchor>}>
-          Pull request opened from a new branch at {review.sha.slice(0, 7)}. Nothing was merged.
+          {outcome.merged
+            ? <>Merged PR #{proposal.pr} at {review.sha.slice(0, 7)} as {outcome.merged.slice(0, 7)}.</>
+            : <>Pull request opened from a new branch at {review.sha.slice(0, 7)}. Nothing was merged.</>}
         </Notice>
       )}
       {outcome && !outcome.url && !outcome.changes && <Notice status="failed">Approved, but the pull request couldn't be confirmed. Check History.</Notice>}
-      {outcome?.changes && <Notice status="completed">Change request saved with this review.</Notice>}
+      {outcome?.changes && (
+        <Notice status="completed" action={outcome.url ? <Anchor href={outcome.url} target="_blank" rel="noreferrer noopener" size="sm">View comment ↗</Anchor> : undefined}>
+          {outcome.url ? <>Change request posted on PR #{proposal.pr}.</> : 'Change request saved with this review.'}
+        </Notice>
+      )}
       {decide.error && <Notice status="failed">{decide.error.message}</Notice>}
 
       <div className={classes.reviewBody}>
@@ -345,7 +360,9 @@ export function ReviewTab({
       {!outcome && (
         <div className={classes.decisionBar}>
           <Text size="xs" c="dimmed" className={classes.decisionText}>
-            Approving creates a branch at <b>{review.sha.slice(0, 7)}</b> and opens a PR through Voyager. It doesn't merge.
+            {review.pr
+              ? <>Approving merges PR #{review.pr} at <b>{review.sha.slice(0, 7)}</b> through Voyager. New commits since this diff block the merge.</>
+              : <>Approving creates a branch at <b>{review.sha.slice(0, 7)}</b> and opens a PR through Voyager. It doesn't merge.</>}
             {filled.length > 0 && <> {filled.length} note{filled.length === 1 ? '' : 's'} will go with a change request.</>}
           </Text>
           <Group gap={8} wrap="nowrap" className={classes.decisionButtons}>
@@ -356,7 +373,7 @@ export function ReviewTab({
               loading={decide.isPending && decide.variables?.action === 'approve'}
               onClick={() => decide.mutate({ action: 'approve' })}
             >
-              {phone ? 'Approve' : 'Approve and create PR'}
+              {review.pr ? (phone ? 'Merge' : 'Approve and merge') : phone ? 'Approve' : 'Approve and create PR'}
             </Button>
           </Group>
         </div>
