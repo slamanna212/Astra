@@ -74,7 +74,9 @@ function ProfileMenu({
   onLogout,
   loggingOut,
   onNavigate,
+  phone,
 }: {
+  phone: boolean;
   profiles: ProfileSummary[];
   active: ProfileSummary | undefined;
   online: boolean | null;
@@ -88,7 +90,8 @@ function ProfileMenu({
     ? <BotAvatar profile={active} size={32} />
     : <Skeleton circle height={32} width={32} />;
   return (
-    <Menu position="right-end" offset={10} width={260} withinPortal shadow="md" radius="md">
+    // On phone the drawer is full width, so "right" would open off-screen: open upward instead.
+    <Menu position={phone ? 'top' : 'right-end'} offset={phone ? 6 : 10} width={phone ? 'target' : 260} withinPortal shadow="md" radius="md">
       <Menu.Target>
         <UnstyledButton className={classes.profileTrigger} aria-label={`Bot menu: ${active?.title ?? currentProfile}, agent ${statusLine}`}>
           <span className={classes.profileAvatar}>
@@ -307,6 +310,7 @@ export function AppLayout() {
             onLogout={() => logoutMutation.mutate()}
             loggingOut={logoutMutation.isPending}
             onNavigate={close}
+            phone={phone}
           />
         </AppShell.Section>
       </AppShell.Navbar>
