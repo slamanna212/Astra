@@ -22,6 +22,19 @@ it('reconciles repeated optimistic user text, reconnect and saved tool call with
  expect([...saved.values()].flat()[0]?.rows[0]?.Status).toBe('done');
  expect(live).toEqual(saved);
 });
+it('reads only actual capture receipts and failures from terminal history',()=>{
+ const id='a'.repeat(32);
+ const name='terminal';
+ function receipt(command:string,output:string,exit_code:number){
+   const history=[message('s','assistant','',{tool_calls:[{id:'c',name,arguments:{command},arguments_truncated:false}]}),message('s','tool',JSON.stringify({output,exit_code}),{tool_call_id:'c',tool_name:name})];
+   return historyEvents(buildTranscriptEntries(history,buildToolResultIndex(history)))[0]?.report;
+ }
+ const cmd='python3 ~/.hermes/skills/hermes/astra-cards/scripts/capture_deliverable.py notes/report.md';
+ const result=`artifact id=${id} v1 path=notes/report.md chars=123`;
+ expect(receipt(cmd,result,0)).toBe(id);
+ expect(receipt(cmd,'failed',1)).toBe('failed');
+ expect(receipt('other',result,0)).toBeUndefined();
+});
 it('rejects memory in nondefault profile',()=>{
  const item={name:'present_workspace',result:JSON.stringify({astra_workspace:1,kind:'memory',title:'Example',rows:[{Memory:'example'}]})} as ToolItem;
  expect(observe(item,'work')?.card).toBeNull();

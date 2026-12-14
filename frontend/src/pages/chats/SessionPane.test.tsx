@@ -87,6 +87,20 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('conversation stream updates', () => {
+  it('requires a reconciliation note and explicit resume after replacement', async () => {
+    const { stream } = await mount();
+    act(() => stream.emit('state', { running: false, interrupted: {
+      goal: 'send invoice', token: 't1', uncertain: ['send'], events: [{ event: 'subagent.complete', summary: 'audit passed' }],
+    } }));
+    const resume = screen.getByRole('button', { name: 'Resume after review' });
+    expect(resume).toBeDisabled();
+    expect(screen.getByText(/audit passed/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Verified outcomes'), { target: { value: 'already sent' } });
+    fireEvent.click(resume);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) =>
+      typeof init?.body === 'string' && JSON.parse(init.body).resume_token === 't1' &&
+      JSON.parse(init.body).reconciled && JSON.parse(init.body).message === 'already sent')).toBe(true));
+  });
   it('refreshes sub-agent discovery during a running turn without requiring stream callbacks', async () => {
     const { stream, queryClient, unmount } = await mount();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');

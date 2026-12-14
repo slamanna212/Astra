@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Badge, Box, Button, Center, Divider, Drawer, Group, Loader, Menu, SegmentedControl, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Box, Button, Center, Divider, Drawer, Group, Loader, Menu, SegmentedControl, Stack, Text, Textarea, Tooltip, UnstyledButton } from '@mantine/core';
 import { TurnIdentity } from './TurnIdentity';
 import { notifications } from '@mantine/notifications';
 import {
@@ -66,6 +66,8 @@ import classes from './SessionPane.module.css';
 
 const EMPTY_SKILL_COMMANDS: SkillCommandExchange[] = [];
 /** Prefilled by a failed turn's "Resume from checkpoint"; completed steps are already saved. */
+type Interrupted = { goal: string; token: string; uncertain: string[]; events: Record<string, string>[] };
+
 const RESUME_PROMPT = 'Resume from the last checkpoint: keep the steps that already completed and continue the task.';
 
 /** Clean / Standard / Diagnostic for this chat; Settings → Chat sets the default. */
@@ -137,6 +139,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [liveTps, setLiveTps] = useState<number | null>(null);
   const [turnTps, setTurnTps] = useState<{ tps: number; outputTokens: number } | null>(null);
+  const [work, setWork] = useState<{ sessionId: string; record: Interrupted } | null>(null);
+  const interrupted = work?.sessionId === sessionId ? work.record : null;
+  const [review, setReview] = useState('');
   const [draft, setDraft] = useComposerDraft(sessionId);
   const [exportingFormat, setExportingFormat] = useState<ConversationExportFormat | null>(null);
   // `undefined` = no choice made in this session yet; `null` = explicit "use config default".
@@ -500,7 +505,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         setConnection('live');
       };
       currentSource.addEventListener('state', tracked((event) => {
-        const state = JSON.parse((event as MessageEvent).data) as { running: boolean; recovery_available?: boolean };
+        const state = JSON.parse((event as MessageEvent).data) as { running: boolean; recovery_available?: boolean; interrupted?: Interrupted };
+        setWork(state.interrupted ? { sessionId, record: state.interrupted } : null);
+        setReview('');
         setTurnState({ sessionId, known: true });
         const needsRecovery = reconnecting || recovered !== null || runningRef.current;
         if (!state.running && sendingRef.current) return;
@@ -529,6 +536,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         reconnecting = false;
       }));
       currentSource.addEventListener('started', tracked((event) => {
+        setWork(null);
         refreshActive();
         const payload = JSON.parse((event as MessageEvent).data) as { operation?: string };
         queueEpoch.current++;
@@ -723,7 +731,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   // had nothing to restore, or a deep link into older history) they stay above the composer.
   const promptsInTranscript = liveTurn?.sessionId === sessionId && highlightMessageId === undefined;
 
-  const start = useCallback(async (text: string) => {
+  const start = useCallback(async (text: string, token?: string) => {
     clearChatRecovery(sessionId);
     const generation = ++sendGeneration.current;
     sendingRef.current = true;
@@ -737,6 +745,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     setLiveTurn({ sessionId, turn: liveTurnRef.current });
     try {
       await sendChat(sessionId, {
+        ...(token ? { resume_token: token, reconciled: true } : {}),
         message: text,
         model: selectedModel,
         provider: selectedProvider,
@@ -766,7 +775,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
 
   useEffect(() => {
     const next = queuedMessages[0];
-    if (reconciling || sendingRef.current || !turnStateKnown || running || !next || drainingQueueRef.current?.sessionId === sessionId) return;
+    if (interrupted || reconciling || sendingRef.current || !turnStateKnown || running || !next || drainingQueueRef.current?.sessionId === sessionId) return;
     drainingQueueRef.current = { sessionId, messageId: next.id };
     const epoch = queueEpoch.current;
     const sendWhenReleased = async () => {
@@ -803,7 +812,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           drainingQueueRef.current = null;
         }
       });
-  }, [queuedMessages, reconciling, running, sessionId, start, turnStateKnown]);
+  }, [interrupted, queuedMessages, reconciling, running, sessionId, start, turnStateKnown]);
 
   const compact = async (focusTopic: string | null) => {
     clearChatRecovery(sessionId);
@@ -1141,6 +1150,24 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
               action={compaction.phase === 'done' ? <Button size="xs" variant="subtle" color="graphite" onClick={() => setCompaction(null)}>Dismiss</Button> : undefined}
             >
               {compaction.message}
+            </Notice>
+          </Box>
+        )}
+        {interrupted && !running && (
+          <Box m="sm" style={{ overflowWrap: 'anywhere', overflowY: 'auto', maxHeight: '45vh' }}>
+            <Notice title="Interrupted work" status="waiting">
+              <Stack gap="xs">
+                <Text size="sm">{interrupted.goal}</Text>
+                <details>
+                  <summary>Recorded steps and child results</summary>
+                  {interrupted.events.map((entry, i) => <Text size="xs" key={i}>{Object.values(entry).join(' · ')}</Text>)}
+                </details>
+                <Text size="sm">Unconfirmed: {interrupted.uncertain.join(', ') || 'final outcome'}. Check the actual results before resuming. Leave unknown actions on hold.</Text>
+                <Textarea label="Verified outcomes" value={review} onChange={(event) => setReview(event.currentTarget.value)} />
+                <Button size="xs" variant="light" disabled={!review.trim()} onClick={() => {
+                  if (!sendingRef.current) void start(review.trim(), interrupted.token).catch(() => {});
+                }}>Resume after review</Button>
+              </Stack>
             </Notice>
           </Box>
         )}

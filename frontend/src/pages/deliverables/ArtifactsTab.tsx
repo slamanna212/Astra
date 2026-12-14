@@ -71,8 +71,8 @@ function SaveRevision({ opened, onClose, session, onSaved }: { opened: boolean; 
   );
 }
 
-function Viewer({ item, onBack }: { item: Artifact; onBack?: () => void }) {
-  const [version, setVersion] = useState(item.revisions[0]!.id);
+function Viewer({ item, onBack, initial }: { initial?: string; item: Artifact; onBack?: () => void }) {
+  const [version, setVersion] = useState(initial ?? item.revisions[0]!.id);
   const [compare, setCompare] = useState(false);
   const revision = item.revisions.find((r) => r.id === version) ?? item.revisions[0]!;
   const previous = item.revisions.find((r) => r.version < revision.version);
@@ -152,7 +152,8 @@ export function ArtifactsTab({ active }: { active: boolean }) {
   const queryClient = useQueryClient();
   const phone = useMediaQuery('(max-width: 48em)');
   const session = params.get('session') ?? '';
-  const [selected, select] = useState<string | null>(null);
+  const [selected, select] = useState<string | null>();
+  const initial = selected === undefined ? params.get('revision') ?? undefined : undefined;
   const [saving, setSaving] = useState(false);
   useContextAction(active ? { label: 'Save revision', icon: IconPlus, onClick: () => setSaving(true) } : null);
 
@@ -164,7 +165,7 @@ export function ArtifactsTab({ active }: { active: boolean }) {
     return [...seen].map(([value, label]) => ({ value, label }));
   }, [all]);
   const items = session ? all.filter((item) => item.session === session) : all;
-  const current = items.find((item) => item.key === selected) ?? (phone ? undefined : items[0]);
+  const current = initial ? items.find(item => item.revisions.some(r => r.id === initial)) : items.find((item) => item.key === selected) ?? (phone ? undefined : items[0]);
 
   const saved = (row: Revision) => {
     void queryClient.invalidateQueries({ queryKey: [ROOT, 'list'] });
@@ -188,7 +189,7 @@ export function ArtifactsTab({ active }: { active: boolean }) {
       </>
     );
   }
-  if (phone && current) return <>{modal}<Viewer key={current.key} item={current} onBack={() => select(null)} /></>;
+  if (phone && current) return <>{modal}<Viewer key={initial ?? current.key} initial={initial} item={current} onBack={() => select(null)} /></>;
 
   return (
     <div className={classes.split}>
@@ -236,7 +237,7 @@ export function ArtifactsTab({ active }: { active: boolean }) {
           {!items.length && <Text size="sm" c="dimmed" p="md">No artifacts from this chat.</Text>}
         </div>
       </div>
-      {current && <Viewer key={current.key} item={current} />}
+      {current && <Viewer key={initial ?? current.key} initial={initial} item={current} />}
     </div>
   );
 }

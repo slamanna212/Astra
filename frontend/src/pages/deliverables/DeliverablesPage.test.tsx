@@ -6,6 +6,12 @@ import { diffLines } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('opens the requested report revision rather than latest', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url:string) => url.endsWith('/id1') ? jsonResponse({text:'original report'}) : url.endsWith('/id2') ? jsonResponse({text:'later report'}) : jsonResponse([2,1].map(version => ({version,id:`id${version}`,session:'s',path:'test.txt',size:32,created:'2026-12-14 09:00:00'})))));
+  render(<DeliverablesPage/>,{route:'/deliverables?revision=id1'});
+  expect(await screen.findByText('original report')).toBeVisible();
+});
+
 const decision = { id: 'key', sha: 'b'.repeat(40), base_sha: 'a'.repeat(40) };
 const body = (fetcher: { mock: { calls: unknown[][] } }, suffix: string) =>
   JSON.parse(String((fetcher.mock.calls.find(([url]) => String(url).endsWith(suffix))?.[1] as RequestInit | undefined)?.body));

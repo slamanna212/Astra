@@ -2,7 +2,7 @@ import { adaptInfrastructure } from './infrastructure';
 import { adaptTests } from './testRuns';
 import { adaptResearch } from './research';
 export type Row = Record<string, string>;
-export type Card = { kind: string; title: string; rows: Row[]; source?: string };
+export type Card = { kind: string; title: string; rows: Row[]; report?: string; source?: string };
 
 /**
  * Kinds `present_workspace` may ask for. Same list, same order, as GUIDE in

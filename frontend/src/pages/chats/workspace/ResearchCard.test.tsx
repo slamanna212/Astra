@@ -4,6 +4,23 @@ import { render } from '../../../test/render';
 import { WorkspaceCard } from './Workspace';
 import { mergeResearch } from './research';
 import { projections } from './projection';
+it('connects a cited conclusion and capture only within the same turn', () => {
+  const source = {kind:'sources', title:'Research', rows:[{url:'https://example.org/a', Stage:'Extracted'}]};
+  const id = 'a'.repeat(32);
+  const map = projections([{key:'s',card:source},{key:'r',report:id},
+    {key:'a',answer:'Use wired power [1](https://example.org/a).'},
+    {key:'u',user:'next'},{key:'t',card:source},{key:'f',report:'failed'}],null,null);
+  const draft = vi.fn();
+  const view = render(<WorkspaceCard card={map.get('s')![0]!} onReference={draft}/>);
+  expect(screen.getByText(/Use wired power/)).toBeVisible();
+  expect(screen.getByRole('link',{name:'Open report'})).toHaveAttribute('href',`/deliverables?revision=${id}`);
+  expect(screen.getByRole('button',{name:'Show evidence for citation 1'})).toBeVisible();
+  view.unmount();
+  render(<WorkspaceCard card={map.get('t')![0]!} onReference={draft}/>);
+  expect(screen.queryByText('Open report')).toBeNull();
+  fireEvent.click(screen.getByText('Retry capture'));
+  expect(draft).toHaveBeenCalledOnce();
+});
 it('scopes evidence to an answer even when its card is offscreen', () => {
   const card = { kind: 'sources', title: 'Sources', rows: [{ url: 'https://example.org/a' }] };
   const index = new Map();

@@ -42,11 +42,14 @@ function entries(rows: Row[]) {
 type Props = { card: Card; onReference: (text: string) => void };
 export function ResearchCard({ card, onReference, running = false }: Props & { running?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState<string>();
   const items = entries(card.rows);
   const total = items.length;
   const done = items.filter((i) => i.state === 'Read').length;
   const failed = items.filter((i) => i.state === 'Failed').length;
   const cited = items.filter((i) => i.row.Citation);
+  const strongest = cited.filter(i => i.state === 'Read' && i.row.Claim).sort((a,b) => Number(a.row.Citation)-Number(b.row.Citation));
+  const finding = strongest[0]?.row.Claim?.split('\n')[0];
   const hosts = [...new Set([...cited, ...items].map((i) => i.url.hostname.replace(/^www\./, '')))];
   const activity = cited.length ? 'Synthesizing' : done + failed ? 'Extracting' : 'Searching';
   return (
@@ -54,7 +57,13 @@ export function ResearchCard({ card, onReference, running = false }: Props & { r
       kind="sources"
       icon={IconWorldSearch}
       title={card.title}
-      meta={`${running ? activity + ' · ' : ''}${hosts.length} site${hosts.length===1?'':'s'} · ${hosts.slice(0, 3).join(', ')}`}
+      meta={!running && finding ? (
+        <button type="button" className={styles.finding} title={finding}
+          aria-label={`Show evidence for citation ${strongest[0]?.row.Citation}`}
+          onClick={() => { setActive(strongest[0]?.url.href); setOpen(true); }}>
+          [{strongest[0]?.row.Citation}] {finding}
+        </button>
+      ) : `${running ? activity + ' · ' : ''}${hosts.length} site${hosts.length===1?'':'s'} · ${hosts.slice(0, 3).join(', ')}`}
       aside={<StatusIcon status={running ? 'running' : total && failed === total ? 'failed' : 'completed'} />}
       footer={
         <>
@@ -64,6 +73,15 @@ export function ResearchCard({ card, onReference, running = false }: Props & { r
             ))}
             {hosts.length > 4 && `+${hosts.length - 4}`}
           </div>
+          {!running && card.report === 'failed' && (
+            <Button size="compact-sm" variant="light" color="red" title="Report capture failed. Draft a retry."
+              onClick={() => onReference('Check whether this research report was saved. Retry only the failed capture if missing, then verify the revision.')}>
+              Retry capture
+            </Button>
+          )}
+          {!running && card.report && /^[a-f0-9]{32}$/.test(card.report) && (
+            <Button component="a" size="compact-sm" variant="light" href={`/deliverables?revision=${card.report}`}>Open report</Button>
+          )}
           <Button size="compact-sm" variant="light" onClick={() => setOpen(true)}>
             View sources
           </Button>
@@ -88,7 +106,7 @@ export function ResearchCard({ card, onReference, running = false }: Props & { r
         ))}
       </div>
       <StepBar counts={{ total, done, failed, running: 0 }} width="100%" />
-      {open && <EvidenceDrawer card={card} onReference={onReference} close={() => setOpen(false)} />}
+      {open && <EvidenceDrawer card={card} onReference={onReference} active={active} close={() => { setOpen(false); setActive(undefined); }} />}
     </CardFrame>
   );
 }

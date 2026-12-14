@@ -185,6 +185,8 @@ async def send(session_id: str, body: ChatSendRequest, ctx: Ctx) -> ChatTurnStar
         await ctx.chat.start(
             session_id,
             body.message,
+            resume_token=body.resume_token,
+            reconciled=body.reconciled,
             model=body.model,
             provider=body.provider,
             reasoning_effort=body.reasoning_effort,
@@ -312,7 +314,10 @@ async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingRespon
         subscriber, running = await ctx.chat.subscribe(session_id, after_seq=after_seq)
         try:
             yield ": connected\n\n"
-            yield f"event: state\ndata: {json.dumps({'running': running, 'recovery_available': ctx.chat.recovery_available(session_id)})}\n\n"
+            state_data = {'running': running, 'recovery_available': ctx.chat.recovery_available(session_id)}
+            if not running and (checkpoint := await ctx.chat.interrupted(session_id)):
+                state_data['interrupted'] = checkpoint
+            yield f"event: state\ndata: {json.dumps(state_data)}\n\n"
             while True:
                 if await request.is_disconnected():
                     return
