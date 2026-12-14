@@ -1,6 +1,32 @@
 .root {
-  padding: 1rem 1.5rem 3rem;
-  max-width: 60rem;
+  padding: var(--mantine-spacing-lg) var(--mantine-spacing-xl) 3rem;
+  max-width: 62rem;
+}
+
+.title { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+.name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--astra-text);
+}
+
+.surface {
+  padding: 16px;
+  background: var(--astra-surface);
+  border-radius: var(--astra-radius);
+  font-size: 13px;
+}
+
+.pill { background: var(--astra-surface-raised); color: var(--astra-text-body); }
+
+.tabs { --tab-border-color: var(--astra-divider); margin-bottom: var(--mantine-spacing-md); }
+.tabs :global(.mantine-Tabs-tab) { padding: 6px 0 10px; margin-right: 20px; font-size: 13px; color: var(--astra-text-dim); background: transparent; }
+.tabs :global(.mantine-Tabs-tab[data-active]) { color: var(--astra-text); font-weight: 600; border-color: var(--astra-primary); }
+
+@media (max-width: 48em) {
+  .root { padding: var(--mantine-spacing-md) var(--mantine-spacing-md) 3rem; }
 }
 
 .fieldGrid {
@@ -33,4 +59,20 @@
 
 .rawJsonToggle:hover {
   color: var(--astra-text-body);
+}
+
+.mono { font-family: var(--astra-font-mono); font-size: 11px; }
+
+.outputs {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.runList { max-height: 520px; overflow-y: auto; border-radius: var(--astra-radius); }
+
+@media (max-width: 60em) {
+  .outputs { grid-template-columns: 1fr; }
+  .runList { max-height: 260px; }
 }

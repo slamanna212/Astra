@@ -1,5 +1,7 @@
+import { EmptyState } from '../../components/ui';
 import { ActionIcon, Anchor, Badge, Button, Center, Group, Image, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { IconDownload, IconExternalLink, IconX } from '@tabler/icons-react';
+import { IconFile } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense } from 'react';
 import { fileDownloadUrl, getFileContent } from '../../api/files';
@@ -134,7 +136,7 @@ export function FilePreviewBody({
 
   return (
     <Stack align="center" gap="sm" p="lg">
-      <Badge variant="light" color="gray">
+      <Badge variant="light" color="gray" tt="none">
         {data.meta.mime ?? 'unknown type'}
       </Badge>
       <Text size="sm" c="dimmed" ta="center">
@@ -161,11 +163,9 @@ export function FilePreviewBody({
 export function FilePreview({ path, onClose }: { path: string | null; onClose: () => void }) {
   if (!path) {
     return (
-      <Center h="100%">
-        <Text size="sm" c="dimmed">
-          Select a file to preview.
-        </Text>
-      </Center>
+      <EmptyState icon={<IconFile size={18} />} title="No file selected">
+        Pick a file to preview it here.
+      </EmptyState>
     );
   }
   return <FilePreviewContent path={path} onClose={onClose} />;

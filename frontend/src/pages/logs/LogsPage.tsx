@@ -9,6 +9,7 @@ import { getLogTail, logStreamUrl } from '../../api/logs';
 import { queryKeys } from '../../api/queryKeys';
 import { LOG_FILES, type LogEntry, type LogFile } from '../../api/types';
 import { guessLevel, LOG_LEVELS, levelColor } from '../../lib/logs';
+import { PageHeader, StatusBadge } from '../../components/ui';
 import classes from './LogsPage.module.css';
 
 const LINE_COUNT_OPTIONS = ['100', '200', '500', '1000', '2000', '5000'];
@@ -24,7 +25,7 @@ function LogLine({ entry, index, measureRef }: { entry: LogEntry; index: number;
       ref={measureRef}
       data-index={index}
       className={classes.line}
-      style={{ borderLeftColor: `var(--mantine-color-${color}-6)` }}
+      data-level={color === 'red' ? 'error' : color === 'sand' ? 'warning' : color === 'gray' ? 'debug' : undefined}
       title={title}
     >
       {entry.raw}
@@ -182,15 +183,23 @@ export default function LogsPage() {
 
   return (
     <div className={classes.root}>
-      <Tabs value={file} onChange={(value) => value && setFile(value as LogFile)}>
-        <Tabs.List px="md" pt="sm">
-          {LOG_FILES.map((f) => (
-            <Tabs.Tab key={f} value={f}>
-              {f}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </Tabs>
+      <div className={classes.head}>
+        <Tabs value={file} onChange={(value) => value && setFile(value as LogFile)} classNames={{ list: classes.tabs }}>
+          <PageHeader
+            title="Logs"
+            description="Hermes agent, error and gateway logs. Newest at the bottom."
+            below={
+              <Tabs.List>
+                {LOG_FILES.map((f) => (
+                  <Tabs.Tab key={f} value={f}>
+                    {f}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            }
+          />
+        </Tabs>
+      </div>
 
       <Group className={classes.toolbar} wrap="wrap">
         <TextInput
@@ -233,6 +242,7 @@ export default function LogsPage() {
           <Tooltip label="Refresh">
             <ActionIcon
               variant="subtle"
+              color="gray"
               size="md"
               aria-label="Refresh"
               onClick={() => void tailQuery.refetch()}
@@ -243,19 +253,17 @@ export default function LogsPage() {
           </Tooltip>
         )}
         <Tooltip label="Copy visible window">
-          <ActionIcon variant="subtle" size="md" aria-label="Copy visible window" onClick={() => void copyVisible()}>
+          <ActionIcon variant="subtle" color="gray" size="md" aria-label="Copy visible window" onClick={() => void copyVisible()}>
             <IconCopy size={16} stroke={1.5} />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Download visible window">
-          <ActionIcon variant="subtle" size="md" aria-label="Download visible window" onClick={downloadVisible}>
+          <ActionIcon variant="subtle" color="gray" size="md" aria-label="Download visible window" onClick={downloadVisible}>
             <IconDownload size={16} stroke={1.5} />
           </ActionIcon>
         </Tooltip>
         {follow && (
-          <Text size="xs" c={stream.connected ? 'green' : 'dimmed'}>
-            {stream.connected ? 'Live' : 'Connecting…'}
-          </Text>
+          <StatusBadge status={stream.connected ? 'running' : 'queued'}>{stream.connected ? 'Live' : 'Connecting…'}</StatusBadge>
         )}
       </Group>
 
@@ -267,7 +275,7 @@ export default function LogsPage() {
         </Stack>
       ) : tailQuery.isError ? (
         <Stack align="center" p="xl" gap="xs">
-          <Text size="sm" c="red">
+          <Text size="sm" c="var(--astra-danger)">
             {tailQuery.error instanceof Error ? tailQuery.error.message : 'Failed to load this log.'}
           </Text>
         </Stack>

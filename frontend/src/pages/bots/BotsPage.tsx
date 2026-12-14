@@ -1,19 +1,6 @@
-import {
-  ActionIcon,
-  Badge,
-  Box,
-  Center,
-  Group,
-  Loader,
-  Menu,
-  SimpleGrid,
-  Stack,
-  Text,
-  Title,
-  Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Box, Group, Menu, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconDots, IconPlus, IconSparkles } from '@tabler/icons-react';
+import { IconDots, IconPlus, IconRobot } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -22,6 +9,7 @@ import { queryKeys } from '../../api/queryKeys';
 import { BotAvatar } from '../../components/BotAvatar';
 import { currentProfile, pathForProfile } from '../../lib/profileScope';
 import { BotEditor } from './BotEditor';
+import { EmptyState, Notice, PageBody, PageHeader, Section, StatusBadge, StatusIcon } from '../../components/ui';
 import { useContextAction } from '../../layout/contextAction';
 import classes from './BotsPage.module.css';
 
@@ -70,44 +58,20 @@ export default function BotsPage() {
   const sections = groupBySection(profiles);
 
   return (
-    <Box className={classes.root}>
-      <Group justify="space-between" align="flex-end" mb="lg" wrap="nowrap">
-        <Stack gap={2}>
-          <Title order={2} className={classes.title}>
-            Bots
-          </Title>
-          <Text fz={13} c="dimmed">
-            Each bot has its own memory, skills and model. Pick one to talk to.
-          </Text>
-        </Stack>
-      </Group>
+    <PageBody maw={1200}>
+      <PageHeader title="Bots" description="Each bot has its own memory, skills and model. Pick one to talk to." />
 
       {roster.isPending ? (
-        <Center h={200}>
-          <Loader size="sm" />
-        </Center>
+        <Text size="sm" c="dimmed">Loading bots…</Text>
       ) : roster.isError ? (
-        <Center h={200}>
-          <Text c="red" fz={13}>
-            Could not load bots: {(roster.error as Error).message}
-          </Text>
-        </Center>
+        <Notice status="failed" title="Could not load bots">{(roster.error as Error).message}</Notice>
       ) : profiles.length === 0 ? (
-        <Center h={200}>
-          <Text c="dimmed" fz={13}>
-            No bots yet.
-          </Text>
-        </Center>
+        <EmptyState icon={<IconRobot size={18} />} title="No bots yet">Create one with New bot.</EmptyState>
       ) : (
         <Stack gap="xl">
-          {sections.map(([section, rows]) => (
-            <Box key={section ?? 'all'}>
-              {section && (
-                <Text className={classes.sectionLabel} mb="xs">
-                  {section}
-                </Text>
-              )}
-              <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="sm">
+          {sections.map(([section, rows]) => {
+            const grid = (
+              <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="sm">
                 {rows.map((row) => (
                   <BotCard
                     key={row.name}
@@ -117,13 +81,18 @@ export default function BotsPage() {
                   />
                 ))}
               </SimpleGrid>
-            </Box>
-          ))}
+            );
+            return section ? (
+              <Section key={section} label={section} count={rows.length}>{grid}</Section>
+            ) : (
+              <Box key="all">{grid}</Box>
+            );
+          })}
         </Stack>
       )}
 
       <BotEditor opened={editorOpen} onClose={() => setEditorOpen(false)} profile={editing} />
-    </Box>
+    </PageBody>
   );
 }
 
@@ -195,37 +164,21 @@ function BotCard({ profile, active, onEdit }: BotCardProps) {
         </Box>
       </Group>
 
-      <Group gap={6} mt="sm" wrap="nowrap" justify="space-between">
-        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-          {profile.model && (
-            <Badge size="xs" variant="light" color="gray" className={classes.modelBadge} title={profile.model}>
-              {shortModel(profile.model)}
-            </Badge>
-          )}
-          {profile.is_default && (
-            <Badge size="xs" variant="outline" color="gray">
-              home
-            </Badge>
-          )}
-          {profile.credentials_ready === false && (
-            <Tooltip label="No provider credentials yet — this bot cannot answer until a key is available">
-              <Badge size="xs" variant="light" color="sand">
-                no key
-              </Badge>
-            </Tooltip>
-          )}
-        </Group>
-        <Group gap={6} wrap="nowrap">
-          {profile.running && (
-            <Tooltip label="Working on a turn">
-              <span className={classes.working} aria-label="Working">
-                <IconSparkles size={12} />
-              </span>
-            </Tooltip>
-          )}
-        </Group>
+      <Group gap={8} mt="sm" wrap="wrap">
+        {profile.running && (
+          <Tooltip label="Working on a turn">
+            <span className={classes.working}><StatusIcon status="running" label="Working" /> working</span>
+          </Tooltip>
+        )}
+        {active && <StatusBadge status="running">Current</StatusBadge>}
+        {profile.credentials_ready === false && (
+          <Tooltip label="No provider credentials yet. This bot can't answer until a key is available.">
+            <span><StatusBadge status="waiting">No key</StatusBadge></span>
+          </Tooltip>
+        )}
+        {profile.model && <span className={classes.meta} title={profile.model}>{shortModel(profile.model)}</span>}
+        {profile.is_default && <span className={classes.meta}>home</span>}
       </Group>
-
     </Box>
   );
 }

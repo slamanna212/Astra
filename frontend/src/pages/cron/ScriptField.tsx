@@ -1,4 +1,5 @@
-import { Alert, Box, Button, Code, Collapse, Group, Loader, Text } from '@mantine/core';
+import { Notice } from '../../components/ui';
+import { Box, Button, Code, Collapse, Group, Loader, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconCode } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -38,9 +39,9 @@ export function ScriptField({ jobId, field, filename }: { jobId: string; field: 
         <Box mt={8}>
           {query.isLoading && <Loader size="sm" />}
           {query.isError && (
-            <Alert color="red" title="Couldn't load script">
+            <Notice status="failed" title="Couldn't load script">
               {isApiError(query.error, 404) ? 'Script file not found under $HERMES_HOME/scripts.' : query.error.message}
-            </Alert>
+            </Notice>
           )}
           {query.data && (
             <Suspense fallback={<Text size="sm">{query.data.content}</Text>}>

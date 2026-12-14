@@ -164,7 +164,7 @@ describe('InsightsPage', () => {
 
     render(<InsightsPage />, { route: '/insights' });
 
-    expect(await screen.findByText('No sessions in this range.')).toBeInTheDocument();
+    expect(await screen.findByText('No sessions in this range')).toBeInTheDocument();
   });
 
   it('shows a loading state before data arrives', () => {

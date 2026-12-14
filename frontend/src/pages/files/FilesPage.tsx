@@ -9,6 +9,7 @@ import { useResizable } from '../../hooks/useResizable';
 import { FileBrowser } from './FileBrowser';
 import { FilePreview } from './FilePreview';
 import classes from './FilesPage.module.css';
+import { PageHeader } from '../../components/ui';
 
 // xterm.js is only fetched once someone actually opens the terminal.
 const TerminalPanel = lazy(() => import('./TerminalPanel'));
@@ -94,6 +95,9 @@ export default function FilesPage() {
 
   return (
     <div className={classes.page} data-dragging={browser.dragging || terminalSize.dragging || undefined}>
+      <div className={classes.head}>
+        <PageHeader title="Files" description="The agent's workspace. Browse, preview, download and upload; nothing here edits files." />
+      </div>
       <div className={classes.root} data-has-selection={selected ? true : undefined}>
         <aside className={classes.browser} aria-label="Workspace files" style={{ width: browser.size }}>
           <FileBrowser

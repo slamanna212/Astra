@@ -5,14 +5,18 @@
   min-height: 0;
 }
 
+.head { flex-shrink: 0; padding-inline: var(--mantine-spacing-xl); }
+
+.tabs { --tab-border-color: var(--astra-divider); margin-top: 14px; }
+.tabs :global(.mantine-Tabs-tab) { padding: 6px 0 10px; margin-right: 20px; font-family: var(--astra-font-mono); font-size: 12px; color: var(--astra-text-dim); background: transparent; }
+.tabs :global(.mantine-Tabs-tab[data-active]) { color: var(--astra-text); font-weight: 600; border-color: var(--astra-primary); }
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--mantine-spacing-xs);
-  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
-  border-bottom: 1px solid var(--astra-border);
-  background: var(--astra-bg-chrome);
+  padding: var(--mantine-spacing-md) var(--mantine-spacing-xl) var(--mantine-spacing-sm);
   flex-shrink: 0;
 }
 
@@ -26,7 +30,21 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  background-color: var(--astra-bg);
+  margin: 0 var(--mantine-spacing-xl) var(--mantine-spacing-lg);
+  padding-block: 6px;
+  background-color: var(--astra-surface);
+  border-radius: var(--astra-radius);
+}
+
+/* Only warnings and errors earn a bar; INFO is the quiet default, DEBUG dims (DESIGN.md §3.2). */
+.line[data-level='warning'] { border-left-color: var(--astra-accent); }
+.line[data-level='error'] { border-left-color: var(--astra-danger); color: var(--astra-text); }
+.line[data-level='debug'] { color: var(--astra-text-dim); }
+
+@media (max-width: 48em) {
+  .head { padding-inline: var(--mantine-spacing-md); }
+  .toolbar { padding-inline: var(--mantine-spacing-md); }
+  .scroller { margin-inline: 0; border-radius: 0; }
 }
 
 .line {
@@ -41,5 +59,5 @@
 }
 
 .line:hover {
-  background-color: var(--astra-hover);
+  background-color: var(--astra-surface-raised);
 }

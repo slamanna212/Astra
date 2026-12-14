@@ -1,11 +1,10 @@
-import { Center, Text } from '@mantine/core';
+import { IconClock } from '@tabler/icons-react';
+import { EmptyState } from '../../components/ui';
 
 export default function CronIndex() {
   return (
-    <Center h="100%">
-      <Text c="dimmed" fz={14}>
-        Select a scheduled task
-      </Text>
-    </Center>
+    <EmptyState icon={<IconClock size={18} />} title="No task selected">
+      Pick a scheduled task to see its schedule, delivery and past outputs.
+    </EmptyState>
   );
 }

@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { TextInput } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { Outlet, useParams } from 'react-router';
 import { cronEventsUrl } from '../../api/cron';
 import { queryKeys } from '../../api/queryKeys';
 import { CronList } from './CronList';
-import classes from './CronPage.module.css';
+import { SplitPage } from '../../components/ui';
 
 /**
  * Scheduled tasks: master-detail layout, live-updated via `/api/cron/events` SSE (BUILD-SPEC
@@ -15,6 +17,7 @@ import classes from './CronPage.module.css';
 export default function CronPage() {
   const { jobId } = useParams();
   const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     const source = new EventSource(cronEventsUrl());
@@ -25,13 +28,23 @@ export default function CronPage() {
   }, [queryClient]);
 
   return (
-    <div className={classes.root} data-has-selection={jobId ? true : undefined}>
-      <aside className={classes.list} aria-label="Scheduled tasks">
-        <CronList selectedId={jobId} />
-      </aside>
-      <section className={classes.detail}>
-        <Outlet />
-      </section>
-    </div>
+    <SplitPage
+      title="Scheduled tasks"
+      description="Jobs the agent runs on a schedule, and where their output goes."
+      listLabel="Scheduled tasks"
+      hasSelection={!!jobId}
+      search={
+        <TextInput
+          placeholder="Search tasks…"
+          aria-label="Search tasks"
+          leftSection={<IconSearch size={14} />}
+          value={search}
+          onChange={(e) => setSearch(e.currentTarget.value)}
+        />
+      }
+      list={<CronList selectedId={jobId} search={search} />}
+    >
+      <Outlet />
+    </SplitPage>
   );
 }

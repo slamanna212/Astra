@@ -1,5 +1,4 @@
 import {
-  Alert,
   Button,
   Checkbox,
   Divider,
@@ -13,7 +12,6 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { IconInfoCircle } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { CronWriteInput } from '../../api/cron';
 import type { CronJob } from '../../api/types';
@@ -124,9 +122,9 @@ export function CronForm({
         ) : (
           <TextInput required label="Schedule" placeholder="0 9 * * *" value={schedule} onChange={(e) => setSchedule(e.currentTarget.value)} />
         )}
-        <Alert icon={<IconInfoCircle size={16} />} color="sand" title="One-time vs recurring">
+        <Text size="xs" c="dimmed">
           A duration such as <code>30m</code> runs once. Use <code>every 30m</code> for a recurring task.
-        </Alert>
+        </Text>
         <NumberInput label="Repeat limit" description="Leave empty for unlimited runs" min={1} value={repeat} onChange={setRepeat} />
 
         <Group justify="space-between">

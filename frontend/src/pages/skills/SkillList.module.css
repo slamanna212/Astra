@@ -1,39 +1,8 @@
-.scroller {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
+.desc {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.categoryLabel {
-  position: sticky;
-  top: 0;
-  background: var(--astra-bg);
-  z-index: 1;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--astra-divider);
-}
-
-.row {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  border-bottom: 1px solid var(--astra-divider);
-  background: none;
-  cursor: pointer;
-  text-align: left;
-  color: inherit;
-  transition: background-color var(--astra-transition);
-}
-
-.row:hover {
-  background: var(--astra-hover);
-}
-
-.row[data-active] {
-  background: var(--astra-selected);
-  box-shadow: inset 2px 0 0 var(--astra-primary);
-}
+.editor { font-family: var(--astra-font-mono); font-size: 12.5px; }

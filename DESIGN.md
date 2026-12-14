@@ -141,6 +141,7 @@ Each one is a thin wrapper over Mantine in `frontend/src/components/ui/`. A new 
 | `Inventory` | `Accordion variant="separated"` + `Pill` list | Replaces raw `<details>` + comma-joined strings. |
 | `Metric` | `.astraLabel` + 22/600 tabular number | Only when the number drives a decision. |
 | `ShortId` | mono `Text` + `CopyButton` | Raw ids: 8 chars, copyable. |
+| `SplitPage` | `PageHeader` across the top + 330px list column + detail | Every list/detail page (Scheduled tasks, Skills; Artifacts is the reference mock). Search pinned above the list; rows in `ListGroup`s, grouped by `Section` when there are categories. On phone: the list, or the detail once one is selected. |
 
 ### 5.1 StepProgress: the "X of Y steps" pattern
 - Text: `8 of 11 steps` (mono numbers), then `· 2 running · 1 failed` only if non-zero.
@@ -250,6 +251,13 @@ Artifacts saved during a turn show as chips under the reply: file icon · name �
 - The page content column is `maw={1000} mx="auto"`, padding `lg` (desktop) / `md` (phone). Chat keeps `--astra-chat-content-w`.
 - Breakpoint `sm` (48em). On phone: tables become `ListRow`s, button groups stack full width, and hit targets are ≥ 44px.
 - Never `Group grow` more than two form fields on one line. Forms are a single column on phone.
+- On phone the app header names the page, so `PageHeader` hides its title row and keeps only its controls.
+- Tabs under a page title sit in `PageHeader below`: underline style, 13px, the active tab 600 with a teal underline, no background. Log file names use mono.
+- Detail panes (a task, a skill) open with an 18/600 name, then a row of `StatusBadge`s plus mono meta (`ShortId`, category), with secondary actions on the right (`light` or `subtle` buttons, never filled; the filled primary is the header context action).
+- Grouped fields are a `Section` eyebrow over one borderless surface (`--astra-surface`, radius 6, 16px padding). No bordered `Card`/`Paper` and no `Title` inside a card.
+- Problems the user must know about go at the top of the detail as a `Notice` (e.g. "Failed 2 times in a row" with the last error), not as a row of red badges.
+- Tool views that need the full height (Logs, Files) keep a `PageHeader` at the top, then content on a surface inset from the edges. Log lines get a bar only for warnings (sand) and errors (red); INFO is unmarked and DEBUG is dim.
+- Empty detail panes use `EmptyState` ("No task selected" plus one sentence), never bare "Select a …" text.
 
 ---
 

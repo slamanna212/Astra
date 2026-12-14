@@ -1,20 +1,6 @@
 import { BarChart, DonutChart } from '@mantine/charts';
-import {
-  Alert,
-  Card,
-  Center,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  SegmentedControl,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core';
-import { IconAlertCircle } from '@tabler/icons-react';
+import { Center, ScrollArea, SegmentedControl, SimpleGrid, Stack, Table, Text } from '@mantine/core';
+import { IconChartBar } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -22,6 +8,8 @@ import { browserTimeZone, getInsights } from '../../api/insights';
 import { queryKeys } from '../../api/queryKeys';
 import type { InsightsRange, InsightsResponse } from '../../api/types';
 import { SourceBadge } from '../../components/SourceBadge';
+import { EmptyState, Metric, Notice, PageBody, PageHeader, Section } from '../../components/ui';
+import classes from './Insights.module.css';
 import {
   formatCost,
   formatCount,
@@ -55,32 +43,12 @@ function paletteColor(i: number): string {
   return PALETTE[i % PALETTE.length] ?? 'gray.6';
 }
 
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <Paper withBorder p="md">
-      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-        {label}
-      </Text>
-      <Text size="xl" fw={700}>
-        {value}
-      </Text>
-      {sub && (
-        <Text size="xs" c="dimmed">
-          {sub}
-        </Text>
-      )}
-    </Paper>
-  );
-}
-
+/** A Section whose content sits on one borderless surface (DESIGN.md §5). */
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Card withBorder p="md">
-      <Title order={3} mb="sm">
-        {title}
-      </Title>
-      {children}
-    </Card>
+    <Section label={title}>
+      <div className={classes.surface}>{children}</div>
+    </Section>
   );
 }
 
@@ -95,38 +63,30 @@ export default function InsightsPage() {
   });
 
   return (
-    <Stack p="md" gap="md">
-      <Group justify="space-between" wrap="wrap">
-        <Title order={1}>Insights</Title>
+    <PageBody maw={1200}>
+      <PageHeader title="Insights" description="Token use, estimated cost and activity across chats.">
         <SegmentedControl
+          size="xs"
+          withItemsBorders={false}
+          aria-label="Range"
           value={range}
           onChange={(v) => setRange(v as InsightsRange)}
           data={RANGE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
         />
-      </Group>
-
-      {query.isPending && (
-        <Center p="xl">
-          <Loader size="sm" />
-        </Center>
-      )}
-
+      </PageHeader>
+      {query.isPending && <Text size="sm" c="dimmed">Loading insights…</Text>}
       {query.isError && (
-        <Alert color="red" icon={<IconAlertCircle size={16} />} title="Failed to load insights">
+        <Notice status="failed" title="Failed to load insights">
           {query.error.message}
-        </Alert>
+        </Notice>
       )}
-
       {query.data && query.data.totals.sessions === 0 && (
-        <Center p="xl">
-          <Text c="dimmed" fz={14}>
-            No sessions in this range.
-          </Text>
-        </Center>
+        <EmptyState icon={<IconChartBar size={18} />} title="No sessions in this range">
+          Pick a longer range to see usage.
+        </EmptyState>
       )}
-
       {query.data && query.data.totals.sessions > 0 && <InsightsBody data={query.data} />}
-    </Stack>
+    </PageBody>
   );
 }
 
@@ -145,20 +105,19 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
   }));
 
   return (
-    <Stack gap="md">
-      <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="md">
-        <StatCard label="Total tokens" value={formatTokens(totals.total_tokens)} />
-        <StatCard
+    <Stack gap="lg">
+      <div className={classes.metrics}>
+        <Metric label="Total tokens" value={formatTokens(totals.total_tokens)} />
+        <Metric
           label="Est. cost"
           value={formatCost(totals.estimated_cost_usd)}
-          sub={totals.auxiliary_estimated_cost_usd > 0 ? `${formatCost(totals.auxiliary_estimated_cost_usd)} auxiliary` : undefined}
+          suffix={totals.auxiliary_estimated_cost_usd > 0 ? `${formatCost(totals.auxiliary_estimated_cost_usd)} auxiliary` : undefined}
         />
-        <StatCard label="Sessions" value={formatCount(totals.sessions)} />
-        <StatCard label="Cache hit rate" value={formatPercent(totals.cache_hit_rate)} />
-        <StatCard label="Tool calls" value={formatCount(totals.tool_calls)} />
-        <StatCard label="API calls" value={formatCount(totals.api_calls)} />
-      </SimpleGrid>
-
+        <Metric label="Sessions" value={formatCount(totals.sessions)} />
+        <Metric label="Cache hit rate" value={formatPercent(totals.cache_hit_rate)} />
+        <Metric label="Tool calls" value={formatCount(totals.tool_calls)} />
+        <Metric label="API calls" value={formatCount(totals.api_calls)} />
+      </div>
       <SectionCard title="Daily tokens">
         <BarChart
           h={260}
@@ -196,7 +155,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
             />
             <ScrollArea.Autosize mah={260}>
               <Table.ScrollContainer minWidth={420}>
-                <Table striped highlightOnHover>
+                <Table highlightOnHover className={classes.table}>
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th>Model</Table.Th>
@@ -230,12 +189,10 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
                 <DonutChart data={providerDonutData} withLabelsLine withLabels valueFormatter={(v) => formatCost(v)} />
               </Center>
             ) : (
-              <Text c="dimmed" size="sm">
-                No cost data for this range.
-              </Text>
+              <Text c="dimmed" size="sm">No cost data for this range.</Text>
             )}
             <Table.ScrollContainer minWidth={420}>
-              <Table striped highlightOnHover>
+              <Table highlightOnHover className={classes.table}>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Provider</Table.Th>
@@ -270,7 +227,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
             </Text>
           ) : (
             <Table.ScrollContainer minWidth={380}>
-              <Table striped highlightOnHover>
+              <Table highlightOnHover className={classes.table}>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Task</Table.Th>
@@ -296,7 +253,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
 
         <SectionCard title="By source">
           <Table.ScrollContainer minWidth={460}>
-            <Table striped highlightOnHover>
+            <Table highlightOnHover className={classes.table}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Source</Table.Th>
@@ -327,7 +284,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
       <SectionCard title="Top sessions by cost">
         <ScrollArea.Autosize mah={400}>
           <Table.ScrollContainer minWidth={560}>
-            <Table striped highlightOnHover>
+            <Table highlightOnHover className={classes.table}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Session</Table.Th>

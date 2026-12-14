@@ -1,4 +1,5 @@
-import { ActionIcon, Alert, Box, Button, Center, Group, Loader, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Button, Center, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
+import { Notice } from '../../components/ui';
 import { IconDownload, IconExternalLink, IconFile } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -53,7 +54,7 @@ export function SkillFiles({
 
   return (
     <div className={classes.filesGrid}>
-      <Paper withBorder className={classes.fileList}>
+      <div className={classes.fileList}>
         {groups.map(([group, items]) => (
           <Box key={group}>
             <Text className="astraLabel" px="sm" pt="sm" pb={4}>{group}</Text>
@@ -72,9 +73,9 @@ export function SkillFiles({
             ))}
           </Box>
         ))}
-      </Paper>
+      </div>
 
-      <Paper withBorder className={classes.filePreview}>
+      <div className={classes.filePreview}>
         <Group className={classes.filePreviewHeader} wrap="nowrap">
           <Text size="sm" fw={600} truncate="end" title={selected ?? undefined} style={{ flex: 1 }}>
             {selected}
@@ -82,12 +83,12 @@ export function SkillFiles({
           {fileUrl && (
             <>
               <Tooltip label="Open raw file in new tab">
-                <ActionIcon component="a" href={fileUrl} target="_blank" rel="noreferrer noopener" variant="subtle" aria-label="Open raw file">
+                <ActionIcon component="a" href={fileUrl} target="_blank" rel="noreferrer noopener" variant="subtle" color="gray" aria-label="Open raw file">
                   <IconExternalLink size={16} />
                 </ActionIcon>
               </Tooltip>
               <Tooltip label="Download">
-                <ActionIcon component="a" href={fileUrl} download variant="subtle" aria-label="Download supporting file">
+                <ActionIcon component="a" href={fileUrl} download variant="subtle" color="gray" aria-label="Download supporting file">
                   <IconDownload size={16} />
                 </ActionIcon>
               </Tooltip>
@@ -99,16 +100,14 @@ export function SkillFiles({
             <Center p="xl"><Loader size="sm" /></Center>
           ) : query.isError ? (
             <Stack align="center" gap="xs" p="lg">
-              <Alert color="red" title="Could not load supporting file">
-                {query.error.message}
-              </Alert>
+              <Notice status="failed" title="Could not load supporting file">{query.error.message}</Notice>
               <Button size="xs" variant="light" onClick={() => void query.refetch()}>Retry</Button>
             </Stack>
           ) : selected && query.data && fileUrl ? (
             <FilePreviewBody path={selected} data={query.data} fileUrl={fileUrl} />
           ) : null}
         </Box>
-      </Paper>
+      </div>
     </div>
   );
 }

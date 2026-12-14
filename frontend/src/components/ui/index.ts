@@ -9,3 +9,4 @@ export { countSteps, SEGMENT_LIMIT, type StepCounts, type StepState } from './st
 export { Notice } from './Notice';
 export { EmptyState, KeyValue, Inventory, Metric, ShortId, Surface, type KeyValueItem, type InventoryGroup } from './misc';
 export { PageBody } from './PageBody';
+export { SplitPage } from './SplitPage';

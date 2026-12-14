@@ -333,7 +333,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           await refreshMessages(queryClient, sessionId, { reconcile, signal: refreshController.signal });
           return true;
         } catch {
-          if (!disposed) notifications.show({ color: 'yellow', message: 'Could not refresh the conversation. Reload the page to retry.' });
+          if (!disposed) notifications.show({ color: 'sand', message: 'Could not refresh the conversation. Reload the page to retry.' });
           return false;
         }
       });

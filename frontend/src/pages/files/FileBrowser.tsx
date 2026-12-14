@@ -152,7 +152,7 @@ export function FileBrowser({
 
   return (
     <>
-      <Group gap={6} p="sm" wrap="nowrap" style={{ borderBottom: '1px solid var(--astra-border)' }}>
+      <Group gap={6} px="sm" py={10} wrap="nowrap" className={classes.toolbar}>
         <Breadcrumbs separator="/" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
           {crumbs.map((crumb, i) => (
             <Anchor
@@ -185,7 +185,7 @@ export function FileBrowser({
           </Tooltip>
         )}
         <Tooltip label="Refresh">
-          <ActionIcon variant="subtle" size="sm" aria-label="Refresh" onClick={refresh} loading={query.isFetching}>
+          <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Refresh" onClick={refresh} loading={query.isFetching}>
             <IconRefresh size={16} stroke={1.5} />
           </ActionIcon>
         </Tooltip>
@@ -197,7 +197,7 @@ export function FileBrowser({
         </Center>
       ) : query.isError ? (
         <Stack align="center" p="xl" gap="xs">
-          <Text size="sm" c="red">
+          <Text size="sm" c="var(--astra-danger)">
             {query.error instanceof Error ? query.error.message : 'Failed to load this directory.'}
           </Text>
           <Button size="xs" variant="light" onClick={refresh}>

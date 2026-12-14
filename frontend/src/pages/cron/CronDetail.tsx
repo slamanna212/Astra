@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Center, Code, Group, Loader, Menu, Modal, Paper, Stack, Tabs, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Code, Group, Loader, Menu, Modal, Pill, Stack, Tabs, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconChevronDown, IconChevronRight, IconCopy, IconDotsVertical, IconEdit, IconPlayerPause, IconPlayerPlay, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,8 +14,11 @@ import { CronOutputs } from './CronOutputs';
 import classes from './CronDetail.module.css';
 import { ScriptField } from './ScriptField';
 import { CronForm } from './CronForm';
+import { Notice, Section, ShortId, StatusBadge } from '../../components/ui';
 
 const SCRIPT_FIELDS = new Set<string>(['script', 'post_script', 'monitor_script']);
+/** jobStateBadge labels → the status map. */
+const STATE_STATUS: Record<string, string> = { Scheduled: 'completed', Paused: 'waiting', Error: 'failed', Completed: 'cancelled' };
 
 function isoOrDash(value: unknown): string {
   if (typeof value !== 'string' || !value) return '—';
@@ -56,13 +59,7 @@ function FieldValue({ job, field }: { job: CronJob; field: string }) {
   if (field === 'deliver') return <Text size="sm">{deliveryLabel(job.deliver)}</Text>;
   if (field === 'repeat') return <Text size="sm">{repeatLabel(job.repeat)}</Text>;
   if (field === 'next_run_at' || field === 'last_run_at' || field === 'created_at') return <Text size="sm">{isoOrDash(value)}</Text>;
-  if (field === 'no_agent' || field === 'attach_to_session') {
-    return (
-      <Badge size="sm" variant="light" color={value ? 'teal' : 'gray'}>
-        {value ? 'Yes' : 'No'}
-      </Badge>
-    );
-  }
+  if (field === 'no_agent' || field === 'attach_to_session') return <Text size="sm">{value ? 'Yes' : 'No'}</Text>;
   if (SCRIPT_FIELDS.has(field)) {
     if (typeof value !== 'string' || !value) return <Text size="sm" c="dimmed">not set</Text>;
     return <ScriptField jobId={job.id} field={field as CronScriptFieldName} filename={value} />;
@@ -72,9 +69,9 @@ function FieldValue({ job, field }: { job: CronJob; field: string }) {
     return (
       <Group gap={4}>
         {value.map((item, i) => (
-          <Badge key={i} size="sm" variant="outline">
+          <Pill key={i} size="sm" className={classes.pill}>
             {String(item)}
-          </Badge>
+          </Pill>
         ))}
       </Group>
     );
@@ -83,13 +80,7 @@ function FieldValue({ job, field }: { job: CronJob; field: string }) {
   if (typeof value === 'object') {
     return <RawJsonToggle value={value} />;
   }
-  if (typeof value === 'boolean') {
-    return (
-      <Badge size="sm" variant="light" color={value ? 'teal' : 'gray'}>
-        {value ? 'Yes' : 'No'}
-      </Badge>
-    );
-  }
+  if (typeof value === 'boolean') return <Text size="sm">{value ? 'Yes' : 'No'}</Text>;
   return <Text size="sm">{String(value)}</Text>;
 }
 
@@ -106,18 +97,15 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
 
 function GroupCard({ title, job, fields }: { title: string; job: CronJob; fields: { key: string; label: string }[] }) {
   return (
-    <Paper withBorder p="md">
-      <Title order={5} mb="sm">
-        {title}
-      </Title>
-      <div className={classes.fieldGrid}>
+    <Section label={title}>
+      <div className={`${classes.fieldGrid} ${classes.surface}`}>
         {fields.map((f) => (
           <FieldRow key={f.key} label={f.label}>
             <FieldValue job={job} field={f.key} />
           </FieldRow>
         ))}
       </div>
-    </Paper>
+    </Section>
   );
 }
 
@@ -153,20 +141,8 @@ export default function CronDetail() {
     onError: (error) => notifications.show({ color: 'red', title: 'Could not delete task', message: error.message }),
   });
 
-  if (query.isLoading) {
-    return (
-      <Center h="100%">
-        <Loader />
-      </Center>
-    );
-  }
-  if (query.isError) {
-    return (
-      <Center h="100%">
-        <Text c="red">{query.error.message}</Text>
-      </Center>
-    );
-  }
+  if (query.isLoading) return <div className={classes.root}><Text size="sm" c="dimmed">Loading…</Text></div>;
+  if (query.isError) return <div className={classes.root}><Notice status="failed">{query.error.message}</Notice></div>;
   const job = query.data;
   if (!job) return null;
 
@@ -176,27 +152,16 @@ export default function CronDetail() {
   return (
     <div className={classes.root}>
       <Group justify="space-between" align="flex-start" mb="md" wrap="wrap">
-        <div>
-          <Title order={3}>{job.name}</Title>
-          <Text size="xs" c="dimmed">
-            {job.id}
-          </Text>
+        <div className={classes.title}>
+          <h2 className={classes.name}>{job.name}</h2>
+          <Group gap={8} wrap="wrap">
+            <StatusBadge status={STATE_STATUS[state.label] ?? 'queued'}>{state.label}</StatusBadge>
+            {lastRun && <StatusBadge status={lastRun.color === 'red' ? 'failed' : lastRun.color === 'green' ? 'completed' : 'queued'}>Last run {lastRun.label === 'OK' ? 'ok' : lastRun.label.toLowerCase()}</StatusBadge>}
+            <ShortId id={job.id} label="task id" />
+          </Group>
         </div>
         <Group gap="xs">
-          <Badge color={state.color} variant="light">
-            {state.label}
-          </Badge>
-          {lastRun && (
-            <Badge color={lastRun.color} variant="light">
-              Last run: {lastRun.label}
-            </Badge>
-          )}
-          {job.failure_streak > 0 && (
-            <Badge color="red" variant="light">
-              {job.failure_streak} failure{job.failure_streak === 1 ? '' : 's'} in a row
-            </Badge>
-          )}
-          <Button size="xs" leftSection={<IconPlayerPlay size={15} />} onClick={() => run.mutate()} loading={run.isPending}>Run now</Button>
+          <Button size="xs" variant="light" leftSection={<IconPlayerPlay size={15} />} onClick={() => run.mutate()} loading={run.isPending}>Run now</Button>
           <Tooltip label="Edit">
             <ActionIcon variant="subtle" color="gray" onClick={() => setEditing(true)} aria-label="Edit task">
               <IconEdit size={17} stroke={1.7} />
@@ -209,7 +174,7 @@ export default function CronDetail() {
           </Tooltip>
           <Menu position="bottom-end" shadow="md" width={190}>
             <Menu.Target>
-              <ActionIcon aria-label="More task actions">
+              <ActionIcon variant="subtle" color="gray" aria-label="More task actions">
                 <IconDotsVertical size={17} stroke={1.7} />
               </ActionIcon>
             </Menu.Target>
@@ -237,14 +202,23 @@ export default function CronDetail() {
         </Group>
       </Group>
 
-      <Tabs defaultValue="details" keepMounted={false}>
+      {(job.last_error || job.failure_streak > 0) && (
+        <Notice status="failed" title={job.failure_streak > 1 ? `Failed ${job.failure_streak} times in a row` : 'Last run failed'} mb="md">
+          {job.last_error ?? 'No error message was recorded.'}
+        </Notice>
+      )}
+      {job.last_delivery_error && (
+        <Notice mb="md" title="Delivery failed">{job.last_delivery_error}</Notice>
+      )}
+      {!job.enabled && job.paused_reason && <Notice mb="md">Paused: {job.paused_reason}</Notice>}
+      <Tabs defaultValue="details" keepMounted={false} classNames={{ list: classes.tabs }}>
         <Tabs.List mb="md">
           <Tabs.Tab value="details">Details</Tabs.Tab>
           <Tabs.Tab value="outputs">Outputs</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="details">
-          <Stack gap="md">
+          <Stack gap="lg">
             {CRON_DETAIL_GROUPS.map((group) => (
               <GroupCard key={group.title} title={group.title} job={job} fields={group.fields} />
             ))}

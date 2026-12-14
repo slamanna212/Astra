@@ -1,8 +1,12 @@
+.toolbar { flex-shrink: 0; padding-inline: 0 !important; }
+
 .scroller {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   contain: strict;
+  background: var(--astra-surface);
+  border-radius: var(--astra-radius);
 }
 
 .row {
@@ -21,7 +25,7 @@
   transition: background-color var(--astra-transition);
 
   @mixin hover {
-    background-color: var(--astra-hover);
+    background-color: var(--astra-surface-raised);
   }
 
   &[data-active] {
@@ -46,7 +50,7 @@
 }
 
 .dropzone {
-  margin: var(--mantine-spacing-xs);
+  margin: 0;
   padding: var(--mantine-spacing-sm);
   min-height: 0;
 }

@@ -1,6 +1,27 @@
 .root {
-  padding: 1rem 1.5rem 3rem;
+  padding: var(--mantine-spacing-lg) var(--mantine-spacing-xl) 3rem;
   max-width: 72rem;
+}
+
+.title { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.name { margin: 0; font-size: 18px; font-weight: 600; color: var(--astra-text); }
+.meta { font-family: var(--astra-font-mono); font-size: 11px; color: var(--astra-text-dim); }
+.pill { background: var(--astra-surface-raised); color: var(--astra-text-body); }
+
+.content {
+  padding: 16px 20px;
+  background: var(--astra-surface);
+  border-radius: var(--astra-radius);
+}
+
+.editor { font-family: var(--astra-font-mono); font-size: 12.5px; }
+
+.tabs { --tab-border-color: var(--astra-divider); }
+.tabs :global(.mantine-Tabs-tab) { padding: 6px 0 10px; margin-right: 20px; font-size: 13px; color: var(--astra-text-dim); background: transparent; }
+.tabs :global(.mantine-Tabs-tab[data-active]) { color: var(--astra-text); font-weight: 600; border-color: var(--astra-primary); }
+
+@media (max-width: 48em) {
+  .root { padding: var(--mantine-spacing-md) var(--mantine-spacing-md) 3rem; }
 }
 
 .filesGrid {
@@ -13,6 +34,8 @@
 .fileList {
   min-width: 0;
   overflow-y: auto;
+  background: var(--astra-surface);
+  border-radius: var(--astra-radius);
 }
 
 .fileRow {
@@ -44,19 +67,21 @@
 }
 
 .fileRow[data-active] {
-  color: var(--astra-accent);
+  color: var(--astra-primary-text);
 }
 
 .filePreview {
   min-width: 0;
   overflow: hidden;
+  background: var(--astra-surface);
+  border-radius: var(--astra-radius);
 }
 
 .filePreviewHeader {
   min-height: 42px;
   padding: 6px var(--mantine-spacing-sm);
-  border-bottom: 1px solid var(--astra-border);
-  background: var(--astra-bg-chrome);
+  border-bottom: 1px solid var(--astra-divider);
+  background: transparent;
 }
 
 .filePreviewBody {

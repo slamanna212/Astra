@@ -1,5 +1,4 @@
-import { Alert, Button, Center, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core';
-import { IconAlertCircle } from '@tabler/icons-react';
+import { Button, Center, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -8,6 +7,7 @@ import { isApiError } from '../api/client';
 import { queryKeys } from '../api/queryKeys';
 import { useAuthStatus } from '../auth/useAuth';
 import { BrandMark } from '../components/BrandMark';
+import { Notice } from '../components/ui';
 import { safeRedirectPath } from '../lib/safeRedirect';
 
 function loginErrorMessage(error: unknown): string {
@@ -50,7 +50,7 @@ export default function LoginPage() {
 
   return (
     <Center mih="100dvh" p="md" style={{ background: 'var(--astra-bg)' }}>
-      <Paper withBorder p="xl" w="100%" maw={360}>
+      <Paper p="xl" w="100%" maw={360} radius={10} bg="var(--astra-surface)">
         <form onSubmit={onSubmit}>
           <Stack gap="md">
             <Stack gap="xs" align="center" ta="center">
@@ -63,9 +63,7 @@ export default function LoginPage() {
               </div>
             </Stack>
             {mutation.isError && (
-              <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />} role="alert">
-                {loginErrorMessage(mutation.error)}
-              </Alert>
+              <Notice status="failed">{loginErrorMessage(mutation.error)}</Notice>
             )}
             <PasswordInput
               label="Password"

@@ -1,16 +1,18 @@
-import { Button, Container, Stack, Text, Title } from '@mantine/core';
+import { Button } from '@mantine/core';
+import { IconCompass } from '@tabler/icons-react';
 import { Link } from 'react-router';
+import { EmptyState, PageBody } from '../components/ui';
 
 export default function NotFoundPage() {
   return (
-    <Container size="md" py="xl">
-      <Stack gap="sm" align="flex-start">
-        <Title order={2}>Page not found</Title>
-        <Text c="dimmed">There is nothing at this address.</Text>
-        <Button component={Link} to="/chats" variant="light">
-          Go to chats
-        </Button>
-      </Stack>
-    </Container>
+    <PageBody maw={720}>
+      <EmptyState
+        icon={<IconCompass size={18} />}
+        title="Page not found"
+        action={<Button component={Link} to="/chats" variant="light" size="xs">Go to chats</Button>}
+      >
+        There's nothing at this address.
+      </EmptyState>
+    </PageBody>
   );
 }

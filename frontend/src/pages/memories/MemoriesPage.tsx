@@ -1,8 +1,7 @@
 import {
-  Alert, Badge, Button, Card, Code, Group, Loader, ScrollArea, SegmentedControl,
-  SimpleGrid, Stack, Tabs, Text, TextInput, Textarea, Title, UnstyledButton,
+  ActionIcon, Button, Code, Group, SegmentedControl, Stack, Tabs, Text, TextInput, Textarea, Tooltip, UnstyledButton,
 } from '@mantine/core';
-import { IconAlertCircle, IconChevronDown, IconChevronRight, IconFileText, IconFolder, IconSearch } from '@tabler/icons-react';
+import { IconArrowUp, IconBrain, IconChevronDown, IconChevronRight, IconFileText, IconFolder, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import {
@@ -13,6 +12,7 @@ import { queryKeys } from '../../api/queryKeys';
 import type { OpenVikingNode, OpenVikingSearchHit } from '../../api/types';
 import { Markdown } from '../../components/Markdown';
 import { ApiError } from '../../api/client';
+import { EmptyState, KeyValue, ListGroup, ListRow, Notice, PageBody, PageHeader, Section, StatusBadge } from '../../components/ui';
 import classes from './MemoriesPage.module.css';
 import { parentVikingUri } from './memoryUri';
 
@@ -55,6 +55,7 @@ function isEmpty(value: unknown): boolean {
 function NodeRow({ node, selected, onChoose }: { node: OpenVikingNode; selected: boolean; onChoose: () => void }) {
   const [interested, setInterested] = useState(false);
   const listedCount = typeof node.count === 'number' ? node.count : null;
+  // Counts cost a request each, so they load only for rows the user points at.
   const stat = useQuery({
     queryKey: queryKeys.openviking.stat(node.uri),
     queryFn: ({ signal }) => getOpenVikingStat(node.uri, signal),
@@ -65,19 +66,16 @@ function NodeRow({ node, selected, onChoose }: { node: OpenVikingNode; selected:
   const count = listedCount ?? (typeof stat.data?.count === 'number' ? stat.data.count : null);
   const directory = isDirectory(node);
   return (
-    <Button
-      variant={selected ? 'light' : 'subtle'}
-      justify="space-between"
-      fullWidth
-      leftSection={directory ? <IconFolder size={16} /> : <IconFileText size={16} />}
-      rightSection={count !== null ? <Badge size="xs" variant="light" color={count === 0 ? 'gray' : 'teal'}>{count}</Badge> : undefined}
-      onClick={onChoose}
-      onMouseEnter={() => setInterested(true)}
-      onFocus={() => setInterested(true)}
-      aria-label={`${directory ? 'Open folder' : 'Open document'} ${nodeName(node)}${count !== null ? `, ${count} indexed` : ''}`}
-    >
-      <Text truncate size="sm">{nodeName(node)}</Text>
-    </Button>
+    <div onMouseEnter={() => setInterested(true)} onFocus={() => setInterested(true)}>
+      <ListRow
+        icon={<span className={classes.nodeIcon}>{directory ? <IconFolder size={16} /> : <IconFileText size={16} />}</span>}
+        title={nodeName(node)}
+        selected={selected}
+        onClick={onChoose}
+        trailing={count !== null ? <span className={classes.count}>{count}</span> : undefined}
+        ariaLabel={`${directory ? 'Open folder' : 'Open document'} ${nodeName(node)}${count !== null ? `, ${count} indexed` : ''}`}
+      />
+    </div>
   );
 }
 
@@ -85,14 +83,16 @@ function SearchHit({ hit }: { hit: OpenVikingSearchHit }) {
   const title = hit.title || hit.name || hit.uri || 'Untitled result';
   const body = hit.content || hit.text;
   return (
-    <Card withBorder padding="sm">
-      <Group justify="space-between" wrap="nowrap">
-        <Text fw={600} size="sm" truncate>{title}</Text>
-        {typeof hit.score === 'number' && <Badge variant="light">{hit.score.toFixed(3)}</Badge>}
-      </Group>
-      {hit.uri && <Text size="xs" c="dimmed" className={classes.breakText}>{hit.uri}</Text>}
-      {body && <Text size="sm" lineClamp={4} mt={4}>{body}</Text>}
-    </Card>
+    <ListRow
+      title={title}
+      meta={
+        <>
+          {hit.uri && <div className={classes.breakText}>{hit.uri}</div>}
+          {body && <Text size="sm" lineClamp={3} c="var(--astra-text-body)" mt={2}>{body}</Text>}
+        </>
+      }
+      trailing={typeof hit.score === 'number' ? <span className={classes.count}>{hit.score.toFixed(3)}</span> : undefined}
+    />
   );
 }
 
@@ -102,22 +102,32 @@ function SearchResults({ data }: { data: Awaited<ReturnType<typeof searchOpenVik
       ['Memories', data.result.memories], ['Resources', data.result.resources], ['Skills', data.result.skills],
     ] as const;
     if (data.result.total === 0 || groups.every(([, hits]) => !hits?.length)) {
-      return <Alert mt="sm" color="gray" title="Search completed">No indexed matches for this actor.</Alert>;
+      return <Text size="sm" c="dimmed">No indexed matches for this actor.</Text>;
     }
-    return <Stack mt="sm" gap="md">{groups.filter(([, hits]) => hits?.length).map(([label, hits]) => (
-      <div key={label}><Text fw={700} size="sm" mb={4}>{label} ({hits.length})</Text><Stack gap="xs">{hits.map((hit, index) => <SearchHit key={hit.uri || `${label}-${index}`} hit={hit} />)}</Stack></div>
-    ))}</Stack>;
+    return (
+      <Stack gap="md">
+        {groups.filter(([, hits]) => hits?.length).map(([label, hits]) => (
+          <Section key={label} label={label} count={hits.length}>
+            <ListGroup label={label}>{hits.map((hit, index) => <SearchHit key={hit.uri || `${label}-${index}`} hit={hit} />)}</ListGroup>
+          </Section>
+        ))}
+      </Stack>
+    );
   }
   const { entries = [], rendered, digest, stats } = data.result;
-  if (!entries.length && !rendered && !digest) {
-    return <Alert mt="sm" color="gray" title="Deep search completed">No context was found for this actor.</Alert>;
-  }
-  return <Stack mt="sm" gap="sm">
-    {digest && <Card withBorder><Text fw={700} size="sm">Digest</Text><Text size="sm">{digest}</Text></Card>}
-    {rendered && <Card withBorder><Text fw={700} size="sm" mb={4}>Rendered context</Text><Markdown>{rendered}</Markdown></Card>}
-    {entries.length > 0 && <div><Text fw={700} size="sm" mb={4}>Entries ({entries.length})</Text><Stack gap="xs">{entries.map((hit, index) => <SearchHit key={hit.uri || `entry-${index}`} hit={hit} />)}</Stack></div>}
-    {stats && <Code block>{JSON.stringify(stats, null, 2)}</Code>}
-  </Stack>;
+  if (!entries.length && !rendered && !digest) return <Text size="sm" c="dimmed">No context was found for this actor.</Text>;
+  return (
+    <Stack gap="md">
+      {digest && <Section label="Digest"><div className={classes.surface}><Text size="sm">{digest}</Text></div></Section>}
+      {rendered && <Section label="Rendered context"><div className={classes.surface}><Markdown>{rendered}</Markdown></div></Section>}
+      {entries.length > 0 && (
+        <Section label="Entries" count={entries.length}>
+          <ListGroup label="Entries">{entries.map((hit, index) => <SearchHit key={hit.uri || `entry-${index}`} hit={hit} />)}</ListGroup>
+        </Section>
+      )}
+      {stats && <Code block className={classes.statusCode}>{JSON.stringify(stats, null, 2)}</Code>}
+    </Stack>
+  );
 }
 
 /** Every OpenViking status field is backend-opaque (typed `unknown`) — this reduces whatever
@@ -137,25 +147,20 @@ function summarizeStatusValue(value: unknown): string {
   return keys.length === 0 ? '—' : `${keys.length} field${keys.length === 1 ? '' : 's'}`;
 }
 
-function StatusTile({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div>
-      <Text size="xs" c="dimmed">{label}</Text>
-      <Text size="lg" fw={600}>{summarizeStatusValue(value)}</Text>
-    </div>
-  );
-}
+type Level = 'abstract' | 'overview' | 'document';
 
 export default function MemoriesPage() {
   const [uri, setUri] = useState(ROOT);
   const [file, setFile] = useState<string | null>(null);
   const [contentOffset, setContentOffset] = useState(0);
+  const [level, setLevel] = useState<Level>('abstract');
   const [treeFilter, setTreeFilter] = useState('');
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState<'fast' | 'deep'>('fast');
   const [working, setWorking] = useState('memory');
   const [draft, setDraft] = useState<string | null>(null);
   const [showRawStatus, setShowRawStatus] = useState(false);
+  const [tab, setTab] = useState<string | null>('inspector');
   const queryClient = useQueryClient();
   const tree = useQuery({ queryKey: queryKeys.openviking.tree(uri), queryFn: ({ signal }) => getOpenVikingTree(uri, signal) });
   const content = useQuery({
@@ -170,7 +175,7 @@ export default function MemoriesPage() {
   const runSearch = useMutation({ mutationFn: () => searchOpenViking({ query: search, mode, target_uri: mode === 'fast' ? uri : undefined }) });
   const choose = (node: OpenVikingNode) => {
     if (isDirectory(node)) { setUri(node.uri); setFile(null); setTreeFilter(''); }
-    else setFile(node.uri);
+    else { setFile(node.uri); setLevel('abstract'); }
     setContentOffset(0);
   };
   const workingValue = draft ?? workingFiles.data?.files[working] ?? '';
@@ -181,81 +186,204 @@ export default function MemoriesPage() {
     if (!q) return items;
     return items.filter((node) => nodeName(node).toLowerCase().includes(q));
   }, [tree.data, treeFilter]);
+  const fileLabel = working === 'soul' ? 'SOUL.md' : working === 'user' ? 'USER.md' : 'MEMORY.md';
 
-  return <Tabs defaultValue="inspector" className={classes.tabs}>
-    <Tabs.List><Tabs.Tab value="inspector">OpenViking inspector</Tabs.Tab><Tabs.Tab value="working">Working memory</Tabs.Tab></Tabs.List>
-    <Tabs.Panel value="inspector" pt="md"><div className={classes.root}>
-      <section className={classes.browser}>
-        <Title order={3}>OpenViking</Title>
-        <Text size="xs" c="dimmed" mt={4} className={classes.breakText}>{uri}</Text>
-        <Button size="xs" variant="subtle" mt="xs" onClick={() => { setUri(parentVikingUri(uri)); setFile(null); setContentOffset(0); setTreeFilter(''); }} disabled={uri === 'viking://'}>Up one level</Button>
-        <TextInput
-          mt="sm"
-          placeholder="Search memories…"
-          leftSection={<IconSearch size={14} />}
-          value={treeFilter}
-          onChange={(e) => setTreeFilter(e.currentTarget.value)}
-        />
-        <ScrollArea h="calc(100vh - 300px)" mt="sm">
-          {tree.isLoading && <Loader size="sm" />}
-          {tree.isError && <Alert color="red" icon={<IconAlertCircle />}>{errorText(tree.error)}</Alert>}
-          {tree.data?.items.length === 0 && <Alert color="gray" title="Directory checked">This directory is empty.</Alert>}
-          {tree.data && tree.data.items.length > 0 && treeItems.length === 0 && (
-            <Alert color="gray" title="No matches">No items match “{treeFilter}”.</Alert>
-          )}
-          <Stack gap={2}>{treeItems.map((node) => <NodeRow key={node.uri} node={node} selected={file === node.uri} onChoose={() => choose(node)} />)}</Stack>
-        </ScrollArea>
-      </section>
-      <section className={classes.content}>
-        <Card withBorder>
-          <Group justify="space-between"><Title order={3}>{file ? nodeName({ name: '', uri: file }) : 'Select a document'}</Title>{file && <Badge color="teal">L0 / L1 / full text</Badge>}</Group>
-          {content.isLoading && <Loader mt="md" />}
-          {content.isError && <Alert mt="md" color="red">{errorText(content.error)}</Alert>}
-          {content.data && <Tabs defaultValue="abstract" mt="md">
-            <Tabs.List><Tabs.Tab value="abstract">Abstract (L0)</Tabs.Tab><Tabs.Tab value="overview">Overview (L1)</Tabs.Tab><Tabs.Tab value="document">Full document</Tabs.Tab></Tabs.List>
-            <Tabs.Panel value="abstract" pt="sm">{displayText(content.data.abstract) ? <Text>{displayText(content.data.abstract)}</Text> : <Alert color="gray">Checked — abstract is empty.</Alert>}</Tabs.Panel>
-            <Tabs.Panel value="overview" pt="sm">{displayText(content.data.overview) ? <Text>{displayText(content.data.overview)}</Text> : <Alert color="gray">Checked — overview is empty.</Alert>}</Tabs.Panel>
-            <Tabs.Panel value="document" pt="sm">
-              {documentText ? <Markdown>{documentText}</Markdown> : <Alert color="gray">Checked — this page is empty.</Alert>}
-              <Group justify="space-between" mt="md">
-                <Button variant="default" disabled={contentOffset === 0} onClick={() => setContentOffset(Math.max(0, contentOffset - PAGE_SIZE))}>Previous page</Button>
-                <Text size="xs" c="dimmed">Items {contentOffset + 1}–{contentOffset + PAGE_SIZE}</Text>
-                <Button variant="default" disabled={!documentText || content.data.hasMore === false} onClick={() => setContentOffset(contentOffset + PAGE_SIZE)}>Next page</Button>
-              </Group>
-            </Tabs.Panel>
-          </Tabs>}
-        </Card>
-        <Card withBorder mt="md">
-          <Group><TextInput className={classes.search} value={search} onChange={(e) => setSearch(e.currentTarget.value)} placeholder="Search this actor’s memories" onKeyDown={(e) => e.key === 'Enter' && search.trim() && runSearch.mutate()} /><SegmentedControl value={mode} onChange={(v) => setMode(v as 'fast' | 'deep')} data={[{ label: 'Fast', value: 'fast' }, { label: 'Deep context', value: 'deep' }]} /><Button leftSection={<IconSearch size={16}/>} onClick={() => runSearch.mutate()} loading={runSearch.isPending} disabled={!search.trim()}>Search</Button></Group>
-          <Text size="xs" c="dimmed" mt="xs">Results are scoped to this actor. Fast search is limited to the current directory; deep context search spans actor-indexed memory. Archived sessions may be browsable but not searchable.</Text>
-          {runSearch.isError && <Alert mt="sm" color="red">{errorText(runSearch.error)}</Alert>}
-          {runSearch.data && <SearchResults data={runSearch.data} />}
-        </Card>
-        <Card withBorder mt="md">
-          <Group justify="space-between">
-            <Title order={4}>OpenViking status</Title>
-            <Group gap="xs">
-              {health.data && <Badge color="green">Live</Badge>}
-              {status.data && (
-                <UnstyledButton onClick={() => setShowRawStatus((v) => !v)} className={classes.rawJsonToggle}>
-                  {showRawStatus ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
-                  Raw JSON
-                </UnstyledButton>
-              )}
-            </Group>
-          </Group>
-          {health.isLoading && <Loader size="sm" mt="sm" />}
-          {health.isError && <Alert mt="sm" color="red" icon={<IconAlertCircle />} title="Backend unreachable">{errorText(health.error)}</Alert>}
-          {health.data && <Text size="xs" c="dimmed" mt={4}>Liveness confirmed by /health and observer/system. The unreliable /ready endpoint is not used.</Text>}
-          {status.isLoading && <Loader size="sm" mt="sm" />}
-          {status.isError && <Alert mt="sm" color="sand" title="Live, but status details failed">OpenViking responded to its liveness checks, but observer details could not be loaded.</Alert>}
-          {status.data && <SimpleGrid cols={{ base: 2, sm: 4 }} mt="sm" spacing="md">
-            {([['Queue depth', status.data.queue], ['Lock conflicts', status.data.lock], ['Vector database', status.data.vikingdb], ['Model usage', status.data.models], ['Retrieval quality', status.data.retrieval], ['Memory census', status.data.memories], ['Recent tasks', status.data.tasks], ['System', status.data.system]] as const).map(([label, value]) => <StatusTile key={label} label={label} value={value} />)}
-          </SimpleGrid>}
-          {status.data && showRawStatus && <Code block mt="sm" className={classes.statusCode}>{JSON.stringify(status.data, null, 2)}</Code>}
-        </Card>
-      </section>
-    </div></Tabs.Panel>
-    <Tabs.Panel value="working" pt="md"><Card maw={1000} withBorder><Title order={3}>Working memory</Title><Text c="dimmed" size="sm" mt={4}>These Hermes files are separate from indexed OpenViking memories.</Text><Tabs value={working} onChange={(v) => { if (v) { setWorking(v); setDraft(null); } }} mt="md"><Tabs.List><Tabs.Tab value="memory">MEMORY.md</Tabs.Tab><Tabs.Tab value="user">USER.md</Tabs.Tab><Tabs.Tab value="soul">SOUL.md</Tabs.Tab></Tabs.List></Tabs>{workingFiles.isLoading ? <Loader mt="md" /> : workingFiles.isError ? <Alert mt="md" color="red">Could not load working-memory files.</Alert> : <><Textarea mt="md" minRows={18} value={workingValue} onChange={(e) => setDraft(e.currentTarget.value)} autosize styles={{ input: { fontFamily: 'monospace' } }} /><Group justify="flex-end" mt="sm"><Button onClick={() => save.mutate()} loading={save.isPending}>Save {working === 'soul' ? 'SOUL.md' : working === 'user' ? 'USER.md' : 'MEMORY.md'}</Button></Group>{save.isError && <Alert mt="sm" color="red">The file could not be saved. It may be disabled by Hermes configuration.</Alert>}</>}</Card></Tabs.Panel>
-  </Tabs>;
+  let levelText = '';
+  if (content.data) levelText = level === 'document' ? documentText : displayText(content.data[level]);
+
+  return (
+    <PageBody maw={1200}>
+      <Tabs value={tab} onChange={setTab} keepMounted={false} classNames={{ list: classes.tabs }}>
+        <PageHeader
+          title="Memories"
+          description="What this bot remembers: indexed OpenViking memory and its working files."
+          below={
+            <Tabs.List>
+              <Tabs.Tab value="inspector">Indexed memory</Tabs.Tab>
+              <Tabs.Tab value="working">Working memory</Tabs.Tab>
+            </Tabs.List>
+          }
+        >
+          {health.data && <StatusBadge status="completed">OpenViking live</StatusBadge>}
+        </PageHeader>
+
+        <Tabs.Panel value="inspector" pt="md">
+          <Stack gap="lg">
+            {health.isError && (
+              <Notice status="failed" title="OpenViking unreachable">
+                {errorText(health.error)} Working memory files still work.
+              </Notice>
+            )}
+            <div className={classes.root}>
+              <Section
+                label="Browse"
+                right={
+                  <Tooltip label="Up one level">
+                    <ActionIcon
+                      variant="subtle"
+                      color="gray"
+                      size="sm"
+                      aria-label="Up one level"
+                      disabled={uri === 'viking://'}
+                      onClick={() => { setUri(parentVikingUri(uri)); setFile(null); setContentOffset(0); setTreeFilter(''); }}
+                    >
+                      <IconArrowUp size={14} />
+                    </ActionIcon>
+                  </Tooltip>
+                }
+              >
+                <div className={classes.breakText}>{uri}</div>
+                <TextInput
+                  size="sm"
+                  placeholder="Filter this folder…"
+                  leftSection={<IconSearch size={14} />}
+                  value={treeFilter}
+                  onChange={(e) => setTreeFilter(e.currentTarget.value)}
+                  aria-label="Filter this folder"
+                />
+                {tree.isLoading && <Text size="sm" c="dimmed">Loading…</Text>}
+                {tree.isError && <Text size="sm" c="var(--astra-danger)">{errorText(tree.error)}</Text>}
+                {tree.data?.items.length === 0 && <Text size="sm" c="dimmed">This folder is empty.</Text>}
+                {tree.data && tree.data.items.length > 0 && treeItems.length === 0 && (
+                  <Text size="sm" c="dimmed">Nothing here matches “{treeFilter}”.</Text>
+                )}
+                {treeItems.length > 0 && (
+                  <div className={classes.tree}>
+                    <ListGroup label="Folder contents">
+                      {treeItems.map((node) => <NodeRow key={node.uri} node={node} selected={file === node.uri} onChoose={() => choose(node)} />)}
+                    </ListGroup>
+                  </div>
+                )}
+              </Section>
+
+              <Stack gap="lg" miw={0}>
+                <Section
+                  label={file ? nodeName({ name: '', uri: file }) : 'Document'}
+                  right={file && content.data ? (
+                    <SegmentedControl
+                      size="xs"
+                      withItemsBorders={false}
+                      aria-label="Detail level"
+                      value={level}
+                      onChange={(value) => setLevel(value as Level)}
+                      data={[{ value: 'abstract', label: 'Abstract' }, { value: 'overview', label: 'Overview' }, { value: 'document', label: 'Full text' }]}
+                    />
+                  ) : undefined}
+                >
+                  <div className={classes.surface}>
+                    {!file && (
+                      <EmptyState icon={<IconBrain size={18} />}>Pick a document to read its abstract, overview or full text.</EmptyState>
+                    )}
+                    {content.isLoading && <Text size="sm" c="dimmed">Loading…</Text>}
+                    {content.isError && <Text size="sm" c="var(--astra-danger)">{errorText(content.error)}</Text>}
+                    {content.data && (levelText
+                      ? (level === 'document' ? <Markdown>{levelText}</Markdown> : <Text size="sm">{levelText}</Text>)
+                      : <Text size="sm" c="dimmed">This {level === 'document' ? 'page' : level} is empty.</Text>)}
+                    {content.data && level === 'document' && (
+                      <Group justify="space-between" mt="md">
+                        <Button size="xs" variant="subtle" disabled={contentOffset === 0} onClick={() => setContentOffset(Math.max(0, contentOffset - PAGE_SIZE))}>Previous page</Button>
+                        <Text size="xs" c="dimmed" ff="monospace">items {contentOffset + 1}–{contentOffset + PAGE_SIZE}</Text>
+                        <Button size="xs" variant="subtle" disabled={!documentText || content.data.hasMore === false} onClick={() => setContentOffset(contentOffset + PAGE_SIZE)}>Next page</Button>
+                      </Group>
+                    )}
+                  </div>
+                </Section>
+
+                <Section label="Search">
+                  <Group gap="xs" wrap="wrap">
+                    <TextInput
+                      className={classes.search}
+                      value={search}
+                      onChange={(e) => setSearch(e.currentTarget.value)}
+                      placeholder="Search this actor’s memories"
+                      aria-label="Search memories"
+                      onKeyDown={(e) => e.key === 'Enter' && search.trim() && runSearch.mutate()}
+                    />
+                    <SegmentedControl
+                      size="xs"
+                      withItemsBorders={false}
+                      value={mode}
+                      onChange={(v) => setMode(v as 'fast' | 'deep')}
+                      data={[{ label: 'Fast', value: 'fast' }, { label: 'Deep context', value: 'deep' }]}
+                      aria-label="Search mode"
+                    />
+                    <Button variant="light" leftSection={<IconSearch size={14} />} onClick={() => runSearch.mutate()} loading={runSearch.isPending} disabled={!search.trim()}>
+                      Search
+                    </Button>
+                  </Group>
+                  <Text size="xs" c="dimmed">
+                    Fast searches this folder; Deep context searches everything indexed for this actor. Archived chats may be browsable but not searchable.
+                  </Text>
+                  {runSearch.isError && <Notice status="failed">{errorText(runSearch.error)}</Notice>}
+                  {runSearch.data && <SearchResults data={runSearch.data} />}
+                </Section>
+
+                {health.isSuccess && (
+                  <Section
+                    label="OpenViking status"
+                    right={status.data && (
+                      <UnstyledButton onClick={() => setShowRawStatus((v) => !v)} className={classes.rawJsonToggle} aria-expanded={showRawStatus}>
+                        {showRawStatus ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+                        Raw JSON
+                      </UnstyledButton>
+                    )}
+                  >
+                    {status.isLoading && <Text size="sm" c="dimmed">Loading…</Text>}
+                    {status.isError && <Notice>OpenViking is live, but its status details couldn't be loaded.</Notice>}
+                    {status.data && (
+                      <div className={classes.surface}>
+                        <KeyValue
+                          cols={4}
+                          items={([['Queue depth', status.data.queue], ['Lock conflicts', status.data.lock], ['Vector database', status.data.vikingdb], ['Model usage', status.data.models], ['Retrieval quality', status.data.retrieval], ['Memory census', status.data.memories], ['Recent tasks', status.data.tasks], ['System', status.data.system]] as const)
+                            .map(([label, value]) => ({ label, value: summarizeStatusValue(value) }))}
+                        />
+                      </div>
+                    )}
+                    {status.data && showRawStatus && <Code block className={classes.statusCode}>{JSON.stringify(status.data, null, 2)}</Code>}
+                  </Section>
+                )}
+              </Stack>
+            </div>
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="working" pt="md">
+          <Section
+            label="Working memory"
+            right={
+              <SegmentedControl
+                size="xs"
+                withItemsBorders={false}
+                aria-label="File"
+                value={working}
+                onChange={(v) => { setWorking(v); setDraft(null); }}
+                data={[{ value: 'memory', label: 'MEMORY.md' }, { value: 'user', label: 'USER.md' }, { value: 'soul', label: 'SOUL.md' }]}
+              />
+            }
+          >
+            <Text size="sm" c="dimmed">These Hermes files are separate from indexed OpenViking memory.</Text>
+            {workingFiles.isLoading ? <Text size="sm" c="dimmed">Loading…</Text> : workingFiles.isError ? (
+              <Notice status="failed">Couldn't load the working-memory files.</Notice>
+            ) : (
+              <>
+                <Textarea
+                  minRows={18}
+                  autosize
+                  aria-label={fileLabel}
+                  value={workingValue}
+                  onChange={(e) => setDraft(e.currentTarget.value)}
+                  classNames={{ input: classes.editor }}
+                />
+                <Group justify="flex-end">
+                  {draft !== null && <Button variant="subtle" color="gray" onClick={() => setDraft(null)}>Discard changes</Button>}
+                  <Button onClick={() => save.mutate()} loading={save.isPending} disabled={draft === null}>Save {fileLabel}</Button>
+                </Group>
+                {save.isError && <Notice status="failed">The file couldn't be saved. Hermes configuration may have it disabled.</Notice>}
+              </>
+            )}
+          </Section>
+        </Tabs.Panel>
+      </Tabs>
+    </PageBody>
+  );
 }

@@ -1,9 +1,10 @@
-import { Badge, Button, Center, Group, Loader, Modal, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Button, Group, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconPlus, IconSearch } from '@tabler/icons-react';
+import { IconPlus } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { ListGroup, ListRow, Section, StatusBadge } from '../../components/ui';
 import { listSkills, saveSkill } from '../../api/skills';
 import { queryKeys } from '../../api/queryKeys';
 import { useContextAction } from '../../layout/contextAction';
@@ -18,32 +19,26 @@ function SkillRow({ skill, active }: { skill: SkillSummary; active: boolean }) {
     ? `/skills/${encodeURIComponent(skill.category)}/${encodeURIComponent(pathName)}`
     : `/skills/${encodeURIComponent(pathName)}`;
   return (
-    <Link to={to} className={classes.row} data-active={active || undefined}>
-      <Group justify="space-between" wrap="nowrap" gap="xs">
-        <Text size="sm" fw={500} truncate="end">
-          {skill.name}
-        </Text>
-        {!skill.enabled && (
-          <Badge size="xs" color="gray" variant="outline">
-            off
-          </Badge>
-        )}
-      </Group>
-      <Text size="xs" c="dimmed" truncate="end">
-        {skill.description || 'No description'}
-      </Text>
-    </Link>
+    <ListRow
+      to={to}
+      selected={active}
+      dimmed={!skill.enabled}
+      title={skill.name}
+      meta={<span className={classes.desc}>{skill.description || 'No description'}</span>}
+      trailing={skill.enabled ? undefined : <StatusBadge status="cancelled">Off</StatusBadge>}
+    />
   );
 }
 
 export function SkillList({
   selectedCategory,
   selectedName,
+  search,
 }: {
   selectedCategory: string | null;
   selectedName: string | null;
+  search: string;
 }) {
-  const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   useContextAction({
     label: 'New skill',
@@ -94,39 +89,12 @@ export function SkillList({
   }, [filtered]);
 
   return (
-    <Stack gap={0} h="100%">
-      <Stack gap="xs" px="md" py="sm" style={{ borderBottom: '1px solid var(--astra-border)', background: 'var(--astra-bg-chrome)' }}>
-        <Group justify="space-between">
-          <Title order={3}>Skills</Title>
-          <Group gap="xs">
-            {query.data && (
-              <Text ff="monospace" fz={11} c="dimmed">
-                {filtered.length} / {query.data.items.length}
-              </Text>
-            )}
-          </Group>
-        </Group>
-        <TextInput
-          placeholder="Search skills…"
-          leftSection={<IconSearch size={14} />}
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
-        />
-      </Stack>
-      <div className={classes.scroller}>
-        {query.isLoading && (
-          <Center py="xl">
-            <Loader size="sm" />
-          </Center>
-        )}
-        {query.isError && (
-          <Text c="red" size="sm" p="md">
-            {query.error.message}
-          </Text>
-        )}
-        {grouped.map(([category, skills]) => (
-          <div key={category}>
-            <div className={`${classes.categoryLabel} astraLabel`}>{category}</div>
+    <>
+      {query.isLoading && <Text size="sm" c="dimmed">Loading…</Text>}
+      {query.isError && <Text size="sm" c="var(--astra-danger)">{query.error.message}</Text>}
+      {grouped.map(([category, skills]) => (
+        <Section key={category} label={category} count={skills.length}>
+          <ListGroup label={category}>
             {skills.map((skill) => (
               <SkillRow
                 key={`${skill.category ?? ''}/${skill.name}`}
@@ -134,22 +102,20 @@ export function SkillList({
                 active={(skill.path.split('/').filter(Boolean).at(-1) ?? skill.name) === selectedName && (skill.category ?? null) === selectedCategory}
               />
             ))}
-          </div>
-        ))}
-        {query.data && filtered.length === 0 && (
-          <Text c="dimmed" size="sm" p="md">
-            No skills match “{search}”.
-          </Text>
-        )}
-      </div>
+          </ListGroup>
+        </Section>
+      ))}
+      {query.data && filtered.length === 0 && (
+        <Text c="dimmed" size="sm">{search ? `No skills match “${search}”.` : 'No skills yet.'}</Text>
+      )}
       <Modal opened={creating} onClose={() => setCreating(false)} title="Create skill" size="lg">
         <Stack>
           <TextInput required label="Name" description="Spaces are normalized to hyphens" value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
           <TextInput label="Category" description="Optional; spaces are normalized to hyphens" value={newCategory} onChange={(e) => setNewCategory(e.currentTarget.value)} />
-          <Textarea required label="SKILL.md" minRows={16} autosize value={newContent} onChange={(e) => setNewContent(e.currentTarget.value)} styles={{ input: { fontFamily: 'monospace' } }} />
-          <Group justify="flex-end"><Button variant="default" onClick={() => setCreating(false)}>Cancel</Button><Button disabled={!newName.trim() || !newContent.trim()} loading={create.isPending} onClick={() => create.mutate()}>Create skill</Button></Group>
+          <Textarea required label="SKILL.md" minRows={16} autosize value={newContent} onChange={(e) => setNewContent(e.currentTarget.value)} classNames={{ input: classes.editor }} />
+          <Group justify="flex-end"><Button variant="subtle" color="gray" onClick={() => setCreating(false)}>Cancel</Button><Button disabled={!newName.trim() || !newContent.trim()} loading={create.isPending} onClick={() => create.mutate()}>Create skill</Button></Group>
         </Stack>
       </Modal>
-    </Stack>
+    </>
   );
 }

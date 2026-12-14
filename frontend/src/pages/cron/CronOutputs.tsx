@@ -1,10 +1,17 @@
-import { Badge, Button, Center, Group, Loader, Paper, ScrollArea, Stack, Table, Text } from '@mantine/core';
+import { Stack, Text } from '@mantine/core';
+import { IconFileText } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getCronJobOutput, listCronJobOutput } from '../../api/cron';
 import { queryKeys } from '../../api/queryKeys';
 import { Markdown } from '../../components/Markdown';
 import { formatBytes, formatDateTime } from '../../lib/format';
+import { EmptyState, ListGroup, ListRow, Notice, StatusIcon } from '../../components/ui';
+import classes from './CronDetail.module.css';
+
+function runSeconds(stamp: string): number {
+  return Date.parse(stamp.replace(/^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})$/, '$1T$2:$3:$4')) / 1000;
+}
 
 function statusForRun(runTimestamp: string, executions: { claimed_at: string | null; status: string }[]): string | null {
   // Runs and executions.db rows aren't joined by id — correlate loosely by nearest claimed_at
@@ -32,87 +39,45 @@ export function CronOutputs({ jobId }: { jobId: string }) {
     enabled: !!selected,
   });
 
-  if (listQuery.isLoading) {
-    return (
-      <Center py="lg">
-        <Loader size="sm" />
-      </Center>
-    );
-  }
-  if (listQuery.isError) {
-    return <Text c="red">{listQuery.error.message}</Text>;
-  }
+  if (listQuery.isLoading) return <Text size="sm" c="dimmed">Loading…</Text>;
+  if (listQuery.isError) return <Notice status="failed">{listQuery.error.message}</Notice>;
   const runs = listQuery.data?.items ?? [];
   const executions = listQuery.data?.executions ?? [];
 
   if (runs.length === 0) {
-    return (
-      <Text c="dimmed" size="sm">
-        No runs yet.
-      </Text>
-    );
+    return <EmptyState icon={<IconFileText size={18} />} title="No runs yet">Each run's output shows up here.</EmptyState>;
   }
 
   return (
-    <Group align="flex-start" wrap="wrap" gap="md">
-      <Paper withBorder style={{ width: '20rem', flexShrink: 0 }}>
-        <ScrollArea.Autosize mah={480}>
-          <Table highlightOnHover>
-            <Table.Tbody>
-              {runs.map((run) => {
-                const status = run.timestamp ? statusForRun(run.timestamp, executions) : null;
-                return (
-                  <Table.Tr
-                    key={run.filename}
-                    onClick={() => setSelected(run.filename)}
-                    style={{ cursor: 'pointer' }}
-                    data-selected={run.filename === selected || undefined}
-                    bg={run.filename === selected ? 'var(--astra-selected)' : undefined}
-                  >
-                    <Table.Td>
-                      <Stack gap={2}>
-                        <Text size="sm">{run.timestamp ? formatDateTime(Date.parse(run.timestamp.replace(
-                          /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})$/,
-                          '$1T$2:$3:$4',
-                        )) / 1000) : run.filename}</Text>
-                        <Group gap={4}>
-                          <Text size="xs" c="dimmed">
-                            {formatBytes(run.size_bytes)}
-                          </Text>
-                          {status && (
-                            <Badge size="xs" variant="light" color={status === 'completed' ? 'green' : status === 'failed' ? 'red' : 'gray'}>
-                              {status}
-                            </Badge>
-                          )}
-                        </Group>
-                      </Stack>
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-        </ScrollArea.Autosize>
-      </Paper>
-      <Paper withBorder p="md" style={{ flex: 1, minWidth: '20rem' }}>
-        {!selected && (
-          <Text c="dimmed" size="sm">
-            Select a run to view its output.
-          </Text>
-        )}
-        {selected && contentQuery.isLoading && <Loader size="sm" />}
-        {selected && contentQuery.isError && <Text c="red">{contentQuery.error.message}</Text>}
+    <div className={classes.outputs}>
+      <div className={classes.runList}>
+        <ListGroup label="Runs">
+          {runs.map((run) => {
+            const status = run.timestamp ? statusForRun(run.timestamp, executions) : null;
+            return (
+              <ListRow
+                key={run.filename}
+                onClick={() => setSelected(run.filename)}
+                selected={run.filename === selected}
+                icon={<StatusIcon status={status ?? 'queued'} />}
+                title={run.timestamp ? formatDateTime(runSeconds(run.timestamp)) : run.filename}
+                meta={<span className={classes.mono}>{formatBytes(run.size_bytes)}{status ? ` · ${status}` : ''}</span>}
+              />
+            );
+          })}
+        </ListGroup>
+      </div>
+      <div className={classes.surface}>
+        {!selected && <Text c="dimmed" size="sm">Pick a run to read its output.</Text>}
+        {selected && contentQuery.isLoading && <Text size="sm" c="dimmed">Loading…</Text>}
+        {selected && contentQuery.isError && <Notice status="failed">{contentQuery.error.message}</Notice>}
         {selected && contentQuery.data && (
           <Stack gap="sm">
-            {contentQuery.data.truncated && (
-              <Button size="compact-xs" variant="light" color="sand" disabled>
-                Output truncated
-              </Button>
-            )}
+            {contentQuery.data.truncated && <Notice>This output was truncated.</Notice>}
             <Markdown>{contentQuery.data.content}</Markdown>
           </Stack>
         )}
-      </Paper>
-    </Group>
+      </div>
+    </div>
   );
 }
