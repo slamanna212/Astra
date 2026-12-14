@@ -12,7 +12,7 @@ export function field(row: Row, ...names: string[]): string | undefined {
 
 /** The row's leading human label: a title-ish field, else its first value. */
 export function rowTitle(row: Row): string {
-  return field(row, 'title', 'name', 'step', 'task', 'item', 'change', 'subject', 'friendly_name', 'question', 'alertname')
+  return field(row, 'title', 'name', 'step', 'item', 'task', 'alert', 'alertname', 'memory', 'change', 'subject', 'friendly_name', 'question')
     ?? Object.values(row)[0] ?? '';
 }
 

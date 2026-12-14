@@ -2,37 +2,76 @@
 
 import json
 
-KINDS = ["plan", "tracker", "decision", "comparison", "chart", "diagram", "table", "report", "project", "checkpoint", "incident", "deployment", "review", "sources"]
+# Every kind and the columns its card reads. The frontend keeps the same list in
+# frontend/src/pages/chats/workspace/cards.ts (WORKSPACE_KINDS); tests/test_workspace.py fails if
+# the two drift. "memory" is added for the default bot only.
+GUIDE = {
+    "plan": "proposed steps the user can pick. Step, Status (done | in progress | open), optional Detail",
+    "tracker": "progress on work in flight. Item, Status (done | in progress | open), optional Detail",
+    "decision": "questions the user must answer before you go on. Question, Options (choices separated by |)",
+    "deployment": "apps or services and their health. Name, Namespace, Health (Healthy | Degraded | Progressing | Missing), Sync (Synced | OutOfSync), Restarts",
+    "incident": "alerts or problems. Severity (critical | warning | info), Alert, Detail, optional Since",
+    "tests": "test-run totals. Result (passed | failed | skipped), Count",
+    "chart": "numbers to compare. first column is the label, then one or more numeric columns (each is a switchable metric)",
+    "comparison": "options scored on criteria. first column is the option, then one numeric column per criterion",
+    "diagram": "connections. From, To",
+    "sources": "evidence you used. Title, URL, optional Provider, Stage",
+    "review": "a pull request for the user to review. Repo, Title, Head, Base, Additions, Deletions, Files, optional Summary (points separated by |), URL",
+    "opentodo": "tasks with due dates. Title, Due (YYYY-MM-DD), optional Priority, Status",
+    "home_assistant": "device states. Name, State, optional Unit, Entity",
+    "table": "anything else, as a sortable table. any columns",
+    "report": "findings to read and challenge. any columns; opens as a document",
+    "project": "a project overview. any columns; opens as a document",
+    "checkpoint": "where work stopped and what to reconcile. any columns; opens as a document",
+}
+MEMORY_GUIDE = {"memory": "what you remember about the user. Memory, optional Source"}
+KINDS = list(GUIDE)
+
+
+def describe(worker: bool) -> str:
+    guide = GUIDE if worker else {**GUIDE, **MEMORY_GUIDE}
+    kinds = "\n".join(f"- {kind}: {text}." for kind, text in guide.items())
+    return (
+        "Show structured results as an interactive Astra card instead of a long Markdown list or table. "
+        "Use it whenever you report the status of several things, propose steps, need the user to choose, "
+        "or show numbers. Display only: it performs no action and approves nothing; follow-ups the user "
+        "picks come back to you as a drafted message. Rows: 1-60, every row with the same column names, "
+        "plain-text values (write numbers as text), under 4000 characters of JSON in total. Use the column "
+        "names below exactly so the card can lay them out. Include evidence URLs or revisions for claims. "
+        "Never include secrets.\nKinds and their columns:\n" + kinds
+    )
+
+
+def _error(reason: str) -> str:
+    return json.dumps({"error": reason})
 
 
 def present(args, *, worker=False):
+    """Validate a card and return it as the tool result, or an error that says what to fix."""
     kinds = KINDS if worker else [*KINDS, "memory"]
-    error = json.dumps(
-        {
-            "error": "Use a short title and 1-60 uniform rows of plain text under 4000 characters total."
-        }
-    )
-    if (
-        not isinstance(args, dict)
-        or set(args) != {"title", "kind", "rows"}
-        or args["kind"] not in kinds
-    ):
-        return error
-    rows = args["rows"]
+    if not isinstance(args, dict) or set(args) != {"title", "kind", "rows"}:
+        return _error("Send exactly three fields: kind, title and rows.")
+    if args["kind"] not in kinds:
+        return _error(f"Unknown kind {str(args['kind'])[:40]!r}. Use one of: {', '.join(kinds)}.")
     if not isinstance(args["title"], str) or not 0 < len(args["title"].strip()) <= 120:
-        return error
+        return _error("Use a title of 1-120 characters.")
+    rows = args["rows"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 60:
-        return error
+        return _error("Send 1-60 rows.")
     for row in rows:
-        if not isinstance(row, dict) or not 1 <= len(row) <= 12 or row.keys() != rows[0].keys():
-            return error
+        if not isinstance(row, dict) or not 1 <= len(row) <= 12:
+            return _error("Each row must be an object with 1-12 columns.")
+        if row.keys() != rows[0].keys():
+            return _error("Every row must have the same column names as the first row.")
         if not all(
             isinstance(k, str) and k.strip() and len(k) <= 60 and isinstance(v, str)
             for k, v in row.items()
         ):
-            return error
+            return _error("Column names must be short text and every value must be a string (write numbers as text).")
     result = json.dumps({"astra_workspace": 1, **args}, ensure_ascii=False, separators=(",", ":"))
-    return result if len(result) <= 4000 else error
+    if len(result) > 4000:
+        return _error(f"The card is {len(result)} characters; keep it under 4000 (fewer rows or shorter values).")
+    return result
 
 
 def install_workspace(*, worker, registry=None):
@@ -47,13 +86,17 @@ def install_workspace(*, worker, registry=None):
         handler=lambda args, **kw: present(args, worker=worker),
         schema={
             "name": name,
-            "description": "Show an interactive Astra card instead of long Markdown. Display ONLY, no actions or approval. Use plan for selectable scope, tracker with Status, decision with Question and Options separated by |, chart with label then numeric text, diagram with From and To. Include evidence URLs/revisions for claims. Never include secrets. Under 4000 characters JSON.",
+            "description": describe(worker),
             "parameters": {
                 "type": "object",
                 "additionalProperties": False,
                 "required": ["kind", "title", "rows"],
                 "properties": {
-                    "kind": {"type": "string", "enum": KINDS if worker else [*KINDS, "memory"]},
+                    "kind": {
+                        "type": "string",
+                        "enum": KINDS if worker else [*KINDS, "memory"],
+                        "description": "Which card to show; see the column list for each kind.",
+                    },
                     "title": {"type": "string"},
                     "rows": {
                         "type": "array",

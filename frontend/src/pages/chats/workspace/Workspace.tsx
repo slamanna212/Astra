@@ -31,6 +31,7 @@ import {
   HomeBody,
   IncidentBody,
   MetricSwitch,
+  ReviewBody,
   SourcesBody,
   TableBody,
   TestsBody,
@@ -93,7 +94,6 @@ export function WorkspaceScope({
 const follow: Record<string, string> = {
   deployment: 'Investigate',
   sources: 'Compare sources',
-  review: 'Request changes',
   checkpoint: 'Reconcile before resuming',
   incident: 'Check evidence',
   opentodo: 'Plan selected tasks',
@@ -172,6 +172,8 @@ export function WorkspaceCard({ card, onReference }: { card: Card; onReference: 
   } else if (kind === 'home_assistant') {
     body = <HomeBody rows={rows} />;
     flush = false;
+  } else if (kind === 'review') {
+    body = <ReviewBody rows={rows} />;
   } else if (kind === 'sources') {
     body = <SourcesBody rows={rows} selection={selection} />;
   } else if (kind === 'diagram' || kind === 'comparison') {
@@ -195,7 +197,7 @@ export function WorkspaceCard({ card, onReference }: { card: Card; onReference: 
         Send answers
       </Button>
     </>
-  ) : kind === 'tests' || kind === 'home_assistant' ? null : (
+  ) : kind === 'tests' || kind === 'home_assistant' || kind === 'review' ? null : (
     <>
       {picked.length > 0 ? (
         <>

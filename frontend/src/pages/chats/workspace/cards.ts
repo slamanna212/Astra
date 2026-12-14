@@ -1,10 +1,16 @@
 export type Row = Record<string, string>;
 export type Card = { kind: string; title: string; rows: Row[]; source?: string };
-const kinds = new Set(
-  'plan tracker decision comparison chart diagram table report project checkpoint incident deployment review sources memory'.split(
-    ' ',
-  ),
-);
+
+/**
+ * Kinds `present_workspace` may ask for. Same list, same order, as GUIDE in
+ * backend/src/astra/workspace.py (plus "memory" for the default bot); a backend test fails if
+ * they drift.
+ */
+export const WORKSPACE_KINDS = [
+  'plan', 'tracker', 'decision', 'deployment', 'incident', 'tests', 'chart', 'comparison', 'diagram', 'sources',
+  'review', 'opentodo', 'home_assistant', 'table', 'report', 'project', 'checkpoint', 'memory',
+] as const;
+const kinds = new Set<string>(WORKSPACE_KINDS);
 function obj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }

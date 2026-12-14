@@ -1,5 +1,6 @@
-import { ActionIcon, Badge, Checkbox, Group, SegmentedControl, Text, TextInput, UnstyledButton } from '@mantine/core';
-import { IconCheck, IconChevronLeft, IconChevronRight, IconSearch } from '@tabler/icons-react';
+import { ActionIcon, Badge, Button, Checkbox, Group, SegmentedControl, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { IconCheck, IconChevronLeft, IconChevronRight, IconGitPullRequest, IconSearch } from '@tabler/icons-react';
+import { Link } from 'react-router';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { isStatusWord, statusOf } from '../../../lib/status';
 import type { Row } from './cards';
@@ -205,7 +206,7 @@ export function ChecklistBody({ rows, selection, round, due }: { rows: Row[]; se
         const state = itemState(row);
         const when = due ? field(row, 'due', 'due_date', 'deadline') : undefined;
         const overdue = when && state !== 'done' && when.slice(0, 10) < today;
-        const detail = field(row, 'description', 'detail', 'summary', 'priority');
+        const detail = field(row, 'detail', 'description', 'summary', 'priority');
         return (
           <div key={index} className={classes.row} data-dim={state === 'done' || undefined} data-selected={selection.picked.includes(index) || undefined}>
             {state === 'done'
@@ -287,11 +288,11 @@ export function IncidentBody({ rows, selection }: { rows: Row[]; selection: Sele
                 {severity && <Badge size="sm" variant="light" color={color}>{severity}</Badge>}
                 <span>{rowTitle(row)}</span>
               </Group>
-              {field(row, 'summary', 'description', 'node', 'namespace') && (
-                <div className={classes.mono}>{field(row, 'summary', 'description', 'node', 'namespace')}</div>
+              {field(row, 'detail', 'summary', 'description', 'node', 'namespace') && (
+                <div className={classes.mono}>{field(row, 'detail', 'summary', 'description', 'node', 'namespace')}</div>
               )}
             </span>
-            <span className={classes.mono}>{field(row, 'last', 'updated_at', 'created_at') ?? ''}</span>
+            <span className={classes.mono}>{field(row, 'since', 'last', 'updated_at', 'created_at') ?? ''}</span>
           </div>
         );
       })}
@@ -354,12 +355,12 @@ export function HomeBody({ rows }: { rows: Row[] }) {
         const tone = /^(on|open|unlocked|playing|heat|cool|detected)$/.test(word) ? 'on'
           : /^(locked|ok|home|closed|clear|idle)$/.test(word) ? 'ok'
             : /^(off|unavailable|unknown|away|standby)$/.test(word) ? 'off' : undefined;
-        const unit = field(row, 'unit_of_measurement');
+        const unit = field(row, 'unit', 'unit_of_measurement');
         return (
           <div key={index} className={classes.tileCard}>
-            <div className={classes.tileName}>{field(row, 'friendly_name', 'name') ?? field(row, 'entity_id')}</div>
+            <div className={classes.tileName}>{field(row, 'name', 'friendly_name') ?? field(row, 'entity', 'entity_id')}</div>
             <div className={classes.tileState} data-tone={tone}>{state}{unit ? ` ${unit}` : ''}</div>
-            <div className={classes.tileDetail}>{field(row, 'entity_id') ?? ''}</div>
+            <div className={classes.tileDetail}>{field(row, 'entity', 'entity_id') ?? ''}</div>
           </div>
         );
       })}
@@ -446,6 +447,59 @@ export function SourcesBody({ rows, selection }: { rows: Row[]; selection: Selec
             </span>
             {PROVIDERS.has(provider) ? <span className={classes.providerTag}>{provider}</span> : <span />}
             <span className={classes.stage} data-tone={tone}>{stageText}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The Review tab, prefilled with this pull request's repo, branches and title. */
+function reviewLink(row: Row): string {
+  const params = new URLSearchParams({ tab: 'review' });
+  for (const [key, names] of [['repo', ['repo', 'repository']], ['base', ['base']], ['head', ['head', 'branch']], ['title', ['title']]] as const) {
+    const value = field(row, ...names);
+    if (value) params.set(key, value);
+  }
+  return `/deliverables?${params.toString()}`;
+}
+
+/** Pull requests: PR tile · title · `head → base` · diffstat · summary points · Review changes. */
+export function ReviewBody({ rows }: { rows: Row[] }) {
+  return (
+    <div className={classes.list}>
+      {rows.map((row, index) => {
+        const additions = num(field(row, 'additions'));
+        const deletions = num(field(row, 'deletions'));
+        const files = num(field(row, 'files'));
+        const points = (field(row, 'summary', 'decision', 'detail') ?? '').split('|').map((p) => p.trim()).filter(Boolean);
+        const url = safeUrl(field(row, 'url', 'html_url') ?? '');
+        return (
+          <div key={index} className={classes.reviewRow}>
+            <span className={classes.tile}><IconGitPullRequest size={15} stroke={1.8} /></span>
+            <div style={{ minWidth: 0 }}>
+              <div className={classes.title}>{rowTitle(row)}</div>
+              <div className={classes.mono}>
+                {field(row, 'repo', 'repository') && <>{field(row, 'repo', 'repository')} · </>}
+                {field(row, 'head', 'branch') ?? '?'} → {field(row, 'base') ?? '?'}
+              </div>
+              {(additions !== null || deletions !== null) && (
+                <div className={classes.diffstat}>
+                  {additions !== null && <span className={classes.added}>+{additions}</span>}
+                  {deletions !== null && <span className={classes.removed}>−{deletions}</span>}
+                </div>
+              )}
+              {points.length > 0 && (
+                <ul className={classes.points}>
+                  {points.map((point) => <li key={point}>{point}</li>)}
+                </ul>
+              )}
+            </div>
+            <div className={classes.reviewActions}>
+              <Button size="xs" component={Link} to={reviewLink(row)}>Review changes</Button>
+              {files !== null && <span className={classes.mono}>{files} file{files === 1 ? '' : 's'}</span>}
+              {url && <a className={`${classes.link} ${classes.mono}`} href={url.href} target="_blank" rel="noreferrer noopener">Open PR ↗</a>}
+            </div>
           </div>
         );
       })}
