@@ -289,13 +289,15 @@ export default function TasksPage() {
         </Notice>
       )}
       {missing && <Notice>That task is older than the last 100 or no longer available.</Notice>}
-      {filter !== 'scheduled' && filter !== 'browser' && <><ConnectedInbox /><IncidentInbox /></>}
+      {filter === 'all' || filter === 'chat' ? <IncidentInbox /> : null}
       {tasks.isPending ? (
         <Text size="sm" c="dimmed">Loading tasks…</Text>
       ) : (
         <>
           {filter !== 'scheduled' && <NeedsYou tasks={waiting} />}
+          {(filter === 'all' || filter === 'chat') && <ConnectedInbox part="attention" />}
           {filter !== 'scheduled' && <Running tasks={running} />}
+          {(filter === 'all' || filter === 'chat') && <ConnectedInbox part="projects" />}
           <Recent rows={recent} selected={selected} />
         </>
       )}
