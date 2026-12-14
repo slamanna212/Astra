@@ -21,8 +21,16 @@ from astra.middleware import ApiGuardMiddleware, ProfilePathMiddleware
 from astra.profile_proxy import ProfileProxy
 from astra.research import install_research
 from astra.routes import auth as auth_routes
-from astra.routes import browser_activity, capabilities, deliverables, performance
+from astra.routes import (
+    browser_activity,
+    capabilities,
+    deliverables,
+    development,
+    incidents,
+    performance,
+)
 from astra.routes import chat as chat_routes
+from astra.routes import connected as connected_routes
 from astra.routes import cron as cron_routes
 from astra.routes import files as files_routes
 from astra.routes import health as health_routes
@@ -44,6 +52,9 @@ log = logging.getLogger(__name__)
 PROFILE_ROUTERS = (
     browser_activity, performance, deliverables,
     chat_routes,
+    connected_routes,
+    development,
+    incidents,
     session_routes,
     message_routes,
     search_routes,

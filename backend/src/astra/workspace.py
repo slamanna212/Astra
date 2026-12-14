@@ -17,7 +17,7 @@ CARD_POLICY = (
 # the two drift. "memory" is added for the default bot only.
 GUIDE = {
     "plan": "proposed steps the user can pick. Step, Status (done | in progress | open), optional Detail",
-    "tracker": "progress on work in flight. Item, Status (done | in progress | open), optional Detail; include exact ItemId for submitted selections",
+    "tracker": "progress on work in flight. Item, Status (done | in progress | open), optional Detail; include exact ItemId for submitted selections. For development attach per-item Diff, Tests, Blockers, External, PR URL (column PR), full commit SHA (column SHA) when evidenced",
     "decision": "questions the user must answer before you go on. Question, Options (choices separated by |)",
     "deployment": "apps or services and their health. Name, Namespace, Health (Healthy | Degraded | Progressing | Missing), Sync (Synced | OutOfSync), Restarts",
     "incident": "alerts or problems. Severity (critical | warning | info), Alert, Detail, optional Since",

@@ -5,7 +5,8 @@ import { EvidenceDrawer } from '../workspace/ResearchCard';
 import { sourceUrl } from '../workspace/research';
 import { useContext } from 'react';
 import { MeasuredCard } from '../workspace/Workspace';
-import { ProjectionScope, historyEvents, projections } from '../workspace/projection';
+import { apiFetch } from '../../../api/client';
+import { type ArtifactEvent, ProjectionScope, historyEvents, projections } from '../workspace/projection';
 import { Alert, Center, Loader, UnstyledButton } from '@mantine/core';
 import { IconArrowDown } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -168,7 +169,13 @@ export const Transcript = memo(function Transcript({
   }, [liveLeading, onLeadingChange]);
   useEffect(() => () => onLeadingChange?.(null), [onLeadingChange]);
 
-  const history = useMemo(()=>historyEvents(entries),[entries]);
+  const lastTimestamp = messages.at(-1)?.timestamp ?? 0;
+  const artifacts = useQuery({
+    queryKey: ['artifact-events', sessionId, lastTimestamp],
+    enabled: !!lastTimestamp && !running,
+    queryFn: ({ signal }) => apiFetch<ArtifactEvent[]>(`/deliverables/events/session/${encodeURIComponent(sessionId)}`, { signal }),
+  });
+  const history = useMemo(()=>historyEvents(entries, artifacts.data, lastTimestamp),[entries, artifacts.data, lastTimestamp]);
   const append = useContext(Reference);
   const [focus,setFocus] = useState<{session:string;key:string;url:string}|null>(null);
   const {projected,evidence} = useMemo(()=>{
