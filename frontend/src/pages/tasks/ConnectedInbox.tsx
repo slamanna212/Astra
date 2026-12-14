@@ -36,7 +36,7 @@ export function ConnectedInbox() {
           <Section key={project} label={project || 'No project'} count={tasks.length}>
             <ListGroup>
               {tasks.map(task => <ListRow key={task.id} title={task.title} to={taskPath(task.sessions[0]!, task.id)}
-                icon={<StatusIcon status={task.status} />} meta={`${task.kind} · ${task.status} · ${task.sessions.length} chats`} />)}
+                icon={<StatusIcon status={task.status} />} meta={`${task.kind} · ${task.status} · ${task.sessions.length} ${task.sessions.length === 1 ? 'chat' : 'chats'}`} />)}
             </ListGroup>
           </Section>
         ))}
