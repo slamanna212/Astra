@@ -1,4 +1,5 @@
-import { Badge, Box, Button, Flex, Stack, Text, TextInput } from '@mantine/core';
+import { Badge, Box, Button, Group, Popover, Stack, Text, TextInput } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
 import {
   IconAlertTriangle,
   IconArrowsSplit,
@@ -21,6 +22,7 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { StepProgress } from '../../../components/ui/StepProgress';
+import { currentProfile } from '../../../lib/profileScope';
 import { statusKey } from '../../../lib/status';
 import { ResearchCard } from './ResearchCard';
 import { CardFrame } from './CardFrame';
@@ -133,28 +135,53 @@ export function WorkspaceCard({ card, onReference, running }: { running?: boolea
   return <StandardCard card={card} onReference={onReference}/>;
 }
 
+const DELIVERY_KEY = `astra.delivery.${currentProfile}`;
+
 function Delivery({ card, rows, draft }: { card: Card; rows: Row[]; draft: (text: string) => void }) {
+  const [last, setLast] = useLocalStorage<{ repo: string; base: string }>({ key: DELIVERY_KEY, defaultValue: { repo: '', base: 'main' } });
+  const [open, setOpen] = useState(false);
   const [repo, setRepo] = useState('');
   const [base, setBase] = useState('');
   const validRepo = /^[\w-]+\/[\w.-]+$/.test(repo) && !/\/\.{1,2}$/.test(repo);
   const validBase = /^[\w./-]{1,255}$/.test(base) && !/^-|\.\.|\.$|\.lock(?:\/|$)/.test(base)
     && base.split('/').every(part => part && !part.startsWith('.'));
+  const count = <span className={classes.footerCount}>&nbsp;· {rows.length}</span>;
   return (
-    <Stack w="100%" gap="xs">
-      <Text size="xs" c="dimmed">Review and edit in the composer before sending.</Text>
-      <Flex direction={{ base: 'column', sm: 'row' }} gap="xs" wrap="wrap">
-        <TextInput flex={1} miw={0} label="Repository" placeholder="owner/repo" value={repo}
-          onChange={e => setRepo(e.currentTarget.value)} error={repo && !validRepo ? 'Use owner/repo' : undefined} />
-        <TextInput flex={1} miw={0} label="Base branch" placeholder="main" value={base}
-          onChange={e => setBase(e.currentTarget.value)} error={base && !validBase ? 'Check branch name' : undefined} />
-      </Flex>
-      <Flex direction={{ base: 'column', sm: 'row' }} gap="xs" wrap="wrap">
-        <Button h={{ base: 44, sm: 34 }} disabled={!rows.length || !validRepo || !validBase}
-          onClick={() => draft(implementationDraft(card, rows, { repo, base }))}>Implement &amp; open PR</Button>
-        <Button h={{ base: 44, sm: 34 }} variant="subtle" disabled={!rows.length}
-          onClick={() => draft(implementationDraft(card, rows))}>Implement (local)</Button>
-      </Flex>
-    </Stack>
+    <>
+      <Button size="compact-xs" variant="subtle" color="gray" disabled={!rows.length}
+        onClick={() => draft(implementationDraft(card, rows))}>Implement locally</Button>
+      <Popover opened={open} onChange={setOpen} position="top-end" width={320} withArrow shadow="md" trapFocus>
+        <Popover.Target>
+          <Button size="compact-sm" variant="light" leftSection={<IconGitPullRequest size={14} />} disabled={!rows.length}
+            aria-label="Implement & open PR"
+            onClick={() => { if (!open) { setRepo(last.repo); setBase(last.base); } setOpen(!open); }}>
+            Open PR{count}
+          </Button>
+        </Popover.Target>
+        <Popover.Dropdown>
+          <form onSubmit={e => {
+            e.preventDefault();
+            if (!validRepo || !validBase) return;
+            setLast({ repo, base });
+            setOpen(false);
+            draft(implementationDraft(card, rows, { repo, base }));
+          }}>
+            <Stack gap="sm">
+              <TextInput data-autofocus label="Repository" placeholder="owner/repo" value={repo}
+                onChange={e => setRepo(e.currentTarget.value)} error={repo && !validRepo ? 'Use owner/repo' : undefined}
+                styles={{ input: { fontFamily: 'var(--astra-font-mono)' } }} />
+              <TextInput label="Base branch" placeholder="main" value={base}
+                onChange={e => setBase(e.currentTarget.value)} error={base && !validBase ? 'Check the branch name' : undefined}
+                styles={{ input: { fontFamily: 'var(--astra-font-mono)' } }} />
+              <Text size="xs" c="dimmed">Drafts the request in the composer. Nothing is sent, merged or deployed.</Text>
+              <Group justify="flex-end">
+                <Button size="xs" variant="light" type="submit" disabled={!validRepo || !validBase}>Draft implementation</Button>
+              </Group>
+            </Stack>
+          </form>
+        </Popover.Dropdown>
+      </Popover>
+    </>
   );
 }
 

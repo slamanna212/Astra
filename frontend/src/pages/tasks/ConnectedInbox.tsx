@@ -1,46 +1,84 @@
-import { Button, Skeleton, Text } from '@mantine/core';
+import { Button, Group, Skeleton } from '@mantine/core';
+import { IconChevronRight } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import { taskPath, useConnected, type ConnectedTask } from '../../api/connected';
-import { ListGroup, ListRow, Notice, Section, StatusIcon } from '../../components/ui';
+import { ListGroup, ListRow, Notice, Section, StatusIcon, StepProgress } from '../../components/ui';
+import { formatRelativeTime } from '../../lib/format';
+import { itemCounts, itemStatus, kindLabel, taskStatus } from '../chats/workspace/taskStatus';
 
-export function ConnectedInbox() {
+const chevron = <IconChevronRight size={16} color="var(--astra-text-dim)" aria-hidden />;
+
+function trailing(task: ConnectedTask) {
+  const counts = itemCounts(task);
+  return (
+    <Group gap="md" wrap="nowrap">
+      {counts ? <StepProgress variant="mini" counts={counts} /> : <span>{formatRelativeTime(task.updated)}</span>}
+      {chevron}
+    </Group>
+  );
+}
+
+/**
+ * Connected tasks on the Task center: what needs the user, then tasks grouped by project.
+ * `part` lets the page place the two halves around its live sections.
+ */
+export function ConnectedInbox({ part }: { part?: 'attention' | 'projects' }) {
   const query = useConnected();
-  if (query.isPending) return <Skeleton height={64} />;
-  if (query.isError) return <Notice status="failed" action={<Button variant="subtle" onClick={() => void query.refetch()}>Retry</Button>}>Couldn't load connected tasks.</Notice>;
+  if (query.isPending) return part === 'projects' ? null : <Skeleton height={52} />;
+  if (query.isError) {
+    if (part === 'projects') return null;
+    return (
+      <Notice status="failed" action={<Button size="xs" variant="subtle" color="red" onClick={() => void query.refetch()}>Retry</Button>}>
+        Couldn't load connected tasks.
+      </Notice>
+    );
+  }
   const projects = new Map<string, ConnectedTask[]>();
-  const attention = [];
+  const attention: ReactNode[] = [];
   for (const task of query.data) {
     const session = task.sessions[0];
     if (!session) continue;
-    const group = projects.get(task.project) ?? [];
-    group.push(task);
-    projects.set(task.project, group);
+    projects.set(task.project, [...(projects.get(task.project) ?? []), task]);
     if (task.status === 'done') continue;
-    const blocked = task.items.filter(item => item.Status === 'blocked' || item.Blockers || item.Attention);
-    for (const item of blocked) {
-      attention.push(<ListRow key={`${task.id}:${item.ItemId}`} title={item.Item} meta={`${item.Attention || 'Blocked'} · ${task.title}`}
-        icon={<StatusIcon status="blocked" />} to={taskPath(session, task.id, item.ItemId)} />);
+    const flagged = task.items.filter(item => item.Status === 'blocked' || item.Blockers || item.Attention);
+    for (const item of flagged) {
+      const state = itemStatus(item);
+      attention.push(
+        <ListRow key={`${task.id}:${item.ItemId}`} icon={<StatusIcon status="waiting" label={state.label} />} title={item.Item}
+          meta={`${item.Attention || 'Blocked'} · ${task.title}`} trailing={chevron} to={taskPath(session, task.id, item.ItemId)} />,
+      );
     }
-    if (!blocked.length && ['review', 'blocked', 'interrupted'].includes(task.status)) {
-      attention.push(<ListRow key={task.id} title={task.title} meta={task.status}
-        icon={<StatusIcon status="waiting" />} to={taskPath(session, task.id)} />);
+    if (!flagged.length && ['review', 'blocked', 'interrupted'].includes(task.status)) {
+      const status = taskStatus(task.status);
+      attention.push(
+        <ListRow key={task.id} icon={<StatusIcon status={status.status} label={status.label} />} title={task.title}
+          meta={[status.label, task.project].filter(Boolean).join(' · ')} trailing={chevron} to={taskPath(session, task.id)} />,
+      );
     }
   }
+  const named = [...projects].sort(([a], [b]) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b));
   return (
     <>
-      <Section label="Attention inbox" count={attention.length}>
-        {attention.length ? <ListGroup>{attention}</ListGroup> : <Text size="sm" c="dimmed">No tasks need attention.</Text>}
-      </Section>
-      <Section label="Connected tasks" count={query.data.length}>
-        {!projects.size && <Text size="sm" c="dimmed">Open Connected tasks in a chat to track work here.</Text>}
-        {Array.from(projects, ([project, tasks]) => (
-          <Section key={project} label={project || 'No project'} count={tasks.length}>
-            <ListGroup>
-              {tasks.map(task => <ListRow key={task.id} title={task.title} to={taskPath(task.sessions[0]!, task.id)}
-                icon={<StatusIcon status={task.status} />} meta={`${task.kind} · ${task.status} · ${task.sessions.length} ${task.sessions.length === 1 ? 'chat' : 'chats'}`} />)}
-            </ListGroup>
-          </Section>
-        ))}
-      </Section>
+      {part !== 'projects' && attention.length > 0 && (
+        <Section label="Needs attention" count={attention.length}>
+          <ListGroup label="Needs attention">{attention}</ListGroup>
+        </Section>
+      )}
+      {part !== 'attention' && named.map(([project, tasks]) => (
+        <Section key={project} label={project || 'No project'} count={tasks.length}>
+          <ListGroup label={project || 'No project'}>
+            {tasks.map(task => {
+              const status = taskStatus(task.status);
+              const chats = task.sessions.length;
+              return (
+                <ListRow key={task.id} icon={<StatusIcon status={status.status} label={status.label} />} title={task.title}
+                  dimmed={task.status === 'done'} to={taskPath(task.sessions[0]!, task.id)} trailing={trailing(task)}
+                  meta={`${kindLabel(task.kind)} · ${status.label} · ${chats} ${chats === 1 ? 'chat' : 'chats'}`} />
+              );
+            })}
+          </ListGroup>
+        </Section>
+      ))}
     </>
   );
 }

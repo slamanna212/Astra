@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { Button, Drawer, Group, NativeSelect, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Box, Button, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { IconArrowForwardUp, IconChevronLeft, IconChevronRight, IconGitPullRequest, IconLink, IconListCheck, IconSearch } from '@tabler/icons-react';
+import { useMutation, useQueries, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { connectedKey, saveConnected, taskPath, useConnected, type ConnectedTask } from '../../../api/connected';
-import { ListGroup, ListRow, Notice, Section, ShortId, StatusBadge, Surface } from '../../../components/ui';
+import { queryKeys } from '../../../api/queryKeys';
+import { getSession } from '../../../api/sessions';
+import { EmptyState, ListGroup, ListRow, Notice, Section, ShortId, StatusBadge, StatusIcon, StepProgress, Surface } from '../../../components/ui';
 import { DevelopmentEvidence } from './DevelopmentEvidence';
 import { ResearchHistory } from './ResearchHistory';
+import { itemCounts, itemStatus, kindLabel, TASK_STATUSES, taskStatus } from './taskStatus';
 
 type Props = { session: string; draft: (text: string) => void };
+type Pick = (task?: string, item?: string) => void;
+type Change = Parameters<typeof saveConnected>[0];
+type Save = UseMutationResult<ConnectedTask, Error, Change>;
+
 export function TaskDrawer({ session, draft }: Props) {
   const [params, setParams] = useSearchParams();
   const phone = useMediaQuery('(max-width: 47.99em)');
   const id = params.get('task');
-  const select = (task?: string, item?: string) => {
+  const select: Pick = (task, item) => {
     const next = new URLSearchParams(params);
     if (task === undefined) next.delete('task');
     else next.set('task', task);
@@ -23,21 +31,22 @@ export function TaskDrawer({ session, draft }: Props) {
   };
   if (id === null) return null;
   return (
-    <Drawer opened onClose={() => select()} position="right" size={phone ? '100%' : 560} title="Connected tasks">
+    <Drawer opened onClose={() => select()} position="right" size={phone ? '100%' : 'min(100vw, 620px)'}
+      title="Connected tasks" closeButtonProps={{ 'aria-label': 'Close connected tasks' }}>
       <TaskPanel key={id} session={session} id={id} item={params.get('item')} select={select}
         draft={text => { draft(text); select(); }} />
     </Drawer>
   );
 }
 
-function TaskPanel({ session, draft, id, item, select }: Props & {
-  id: string; item: string | null; select: (task: string, item?: string) => void;
-}) {
+function progress(task: ConnectedTask) {
+  const counts = itemCounts(task);
+  return counts ? <StepProgress variant="mini" counts={counts} /> : null;
+}
+
+function TaskPanel({ session, draft, id, item, select }: Props & { id: string; item: string | null; select: Pick }) {
   const query = useConnected();
   const client = useQueryClient();
-  const [title, setTitle] = useState('');
-  const [project, setProject] = useState('');
-  const [search, setSearch] = useState('');
   const save = useMutation({
     mutationFn: saveConnected,
     onSuccess: task => {
@@ -45,90 +54,211 @@ function TaskPanel({ session, draft, id, item, select }: Props & {
       void client.invalidateQueries({ queryKey: connectedKey });
     },
   });
-  const saveAndOpen = (change: Parameters<typeof saveConnected>[0]) =>
-    save.mutate(change, { onSuccess: task => select(task.id) });
-  if (query.isPending) return <Skeleton height={120} />;
-  if (query.isError) return <Notice status="failed" action={<Button onClick={() => void query.refetch()}>Retry</Button>}>Cannot load tasks.</Notice>;
+  const saveAndOpen = (change: Change) => save.mutate(change, { onSuccess: task => select(task.id) });
+  if (query.isPending) {
+    return <Stack gap="sm"><Skeleton height={24} width="60%" /><Skeleton height={52} /><Skeleton height={52} /></Stack>;
+  }
+  if (query.isError) {
+    return (
+      <Notice status="failed" action={<Button size="xs" variant="subtle" color="red" onClick={() => void query.refetch()}>Retry</Button>}>
+        Couldn't load connected tasks.
+      </Notice>
+    );
+  }
   const linked = query.data.filter(t => t.sessions.includes(session));
-  const others = query.data.filter(t => !t.sessions.includes(session) &&
-    `${t.project} ${t.title}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const task = linked.find(t => t.id === id);
-  const selected = task?.items.find(row => row.ItemId === item);
-  const itemId = selected?.ItemId;
-  const follow = (text: string) => draft(`Continue task ${id}\n${text}`);
+  const task = id ? linked.find(t => t.id === id) : undefined;
   return (
-    <Stack style={{ overflowWrap: 'anywhere' }}>
-      {save.isError && <Notice status="failed">Could not save. Check the task and try again.</Notice>}
-      {id && <Button variant="subtle" h={44} onClick={() => select('')}>All tasks in this chat</Button>}
-      {id && !task && <Notice>Task unavailable or not linked to this chat.</Notice>}
-      {task ? (
-        <>
-          <Text fw={600} fz={18}>{task.title}</Text>
-          <Group gap="xs">
-            <StatusBadge status={task.status}>{task.status}</StatusBadge>
-            <Text size="xs" c="dimmed">{task.kind}</Text><ShortId id={id} />
-          </Group>
-          {task.delivery && <Text ff="monospace" size="xs">{task.delivery === 'pr' ? `PR target · ${task.repo} → ${task.base}` : task.delivery}</Text>}
-          <Button variant="light" h={44} onClick={() => follow('')}>Continue task</Button>
-          {item && !selected && <Notice>Item no longer available.</Notice>}
-          {task.items.length > 0 && <Section label="Scope" count={task.items.length}>
-            <ListGroup>{task.items.map(row => (
-              <ListRow key={row.ItemId} title={row.Item} meta={row.Status} selected={row === selected}
-                onClick={() => select(id, row.ItemId)} expanded={row === selected && row.Detail} />
-            ))}</ListGroup>
-          </Section>}
-          {itemId && <DevelopmentEvidence task={task} itemId={itemId} />}
-          {task.kind === 'research' && <ResearchHistory task={task} onReference={follow} />}
-          <Section label="Linked chats">
-            <ListGroup>{task.sessions.map((chat, index) => (
-              <ListRow key={chat} title={session === chat ? 'This chat' : `Chat ${index + 1}`}
-                meta={<span style={{ fontFamily: 'var(--astra-font-mono)' }}>{chat.slice(0, 12)}</span>}
-                to={chat === session ? undefined : taskPath(chat, id, itemId)} />
-            ))}</ListGroup>
-          </Section>
-          <Surface>
-            <form key={JSON.stringify([task.project, task.status])} onSubmit={e => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              const project = String(data.get('project')).trim();
-              const status = String(data.get('status'));
-              if (project === task.project && status === task.status) return;
-              save.mutate({ id, ...(project !== task.project && { project }), ...(status !== task.status && { status }) });
-            }}>
-              <Stack gap="xs">
-                <TextInput label="Project" name="project" defaultValue={task.project} maxLength={256} />
-                <NativeSelect label="Status" name="status" defaultValue={task.status}
-                  data={['open', 'running', 'blocked', 'review', 'interrupted', 'done']} />
-                <Button variant="light" type="submit" h={44} loading={save.isPending}>Save changes</Button>
-              </Stack>
-            </form>
-          </Surface>
-        </>
-      ) : (
-        <>
-          <Section label="This chat" count={linked.length}>
-            {linked.length ? <ListGroup>{linked.map(t => <ListRow key={t.id} title={t.title}
-              meta={[t.project, t.status].filter(Boolean).join(' · ')} onClick={() => select(t.id)} />)}</ListGroup>
-              : <Text size="sm" c="dimmed">Create a task or link this chat to existing work.</Text>}
-          </Section>
-          <Section label="New task">
-            <Surface>
-              <Stack gap="xs">
-                <TextInput label="Task title" maxLength={256} value={title} onChange={e => setTitle(e.currentTarget.value)} />
-                <TextInput label="Project" maxLength={256} value={project} onChange={e => setProject(e.currentTarget.value)} />
-                <Button variant="light" h={44} disabled={!title.trim()} loading={save.isPending}
-                  onClick={() => saveAndOpen({ session, title: title.trim(), project: project.trim() })}>Create task</Button>
-              </Stack>
-            </Surface>
-          </Section>
-          {query.data.length > linked.length && <Section label="Link existing task">
-            <TextInput aria-label="Find task" placeholder="Search tasks or projects" value={search} onChange={e => setSearch(e.currentTarget.value)} />
-            <ListGroup>{others.slice(0, 30).map(t => <ListRow key={t.id} title={t.title} meta={t.project || t.kind}
-              trailing={<Button h={44} variant="subtle" disabled={save.isPending} onClick={() => saveAndOpen({ id: t.id, session })}>Link this chat</Button>} />)}</ListGroup>
-            {!others.length && <Text size="sm">No matching tasks.</Text>}
-          </Section>}
-        </>
+    <Stack gap="lg" style={{ overflowWrap: 'anywhere' }}>
+      {save.isError && <Notice status="failed">Couldn't save. Check the task and try again.</Notice>}
+      {id && (
+        <Box>
+          <Button size="compact-xs" variant="subtle" color="gray" ml={-6} leftSection={<IconChevronLeft size={14} />} onClick={() => select('')}>
+            All tasks in this chat
+          </Button>
+        </Box>
       )}
+      {id && !task && <Notice>That task isn't available or isn't linked to this chat.</Notice>}
+      {task
+        ? <TaskDetail task={task} session={session} item={item} select={select} draft={draft} save={save} />
+        : <TaskIndex linked={linked} all={query.data} session={session} select={select} pending={save.isPending} saveAndOpen={saveAndOpen} />}
     </Stack>
+  );
+}
+
+function TaskDetail({ task, session, item, select, draft, save }: {
+  task: ConnectedTask; session: string; item: string | null; select: Pick; draft: (text: string) => void; save: Save;
+}) {
+  const status = taskStatus(task.status);
+  const selected = task.items.find(row => row.ItemId === item);
+  const follow = (text: string) => draft(`Continue task ${task.id}\n${text}`);
+  return (
+    <>
+      <Group justify="space-between" align="flex-start" gap="sm" wrap="wrap">
+        <Stack gap={6} miw={240} style={{ flex: 1 }}>
+          <Text fz={18} fw={600} c="var(--astra-text)" lh={1.3}>{task.title}</Text>
+          <Group gap={8} wrap="wrap">
+            <StatusBadge status={status.status}>{status.label}</StatusBadge>
+            <Text span size="xs" c="dimmed">{kindLabel(task.kind)}</Text>
+            <ShortId id={task.id} label="task id" />
+          </Group>
+          {task.delivery === 'pr' && task.repo && (
+            <Group gap={6} wrap="nowrap">
+              <IconGitPullRequest size={14} color="var(--astra-text-dim)" aria-hidden />
+              <Text span size="xs" ff="monospace" c="dimmed">{task.repo} → {task.base || 'main'}</Text>
+            </Group>
+          )}
+          {task.delivery === 'local' && <Text size="xs" c="dimmed">Local delivery</Text>}
+        </Stack>
+        <Button size="xs" variant="light" leftSection={<IconArrowForwardUp size={15} />} onClick={() => follow('')}>Continue task</Button>
+      </Group>
+
+      {item && !selected && <Notice>That item is no longer in this task.</Notice>}
+
+      {task.items.length > 0 && (
+        <Section label="Scope" count={task.items.length} right={progress(task)}>
+          <ListGroup label="Scope">
+            {task.items.map(row => {
+              const state = itemStatus(row);
+              return (
+                <ListRow key={row.ItemId} icon={<StatusIcon status={state.status} label={state.label} />} title={row.Item}
+                  meta={state.label} selected={row === selected} dimmed={state.status === 'completed' && row !== selected}
+                  onClick={() => select(task.id, row === selected ? undefined : row.ItemId)} />
+              );
+            })}
+          </ListGroup>
+        </Section>
+      )}
+
+      {selected?.ItemId && <DevelopmentEvidence task={task} itemId={selected.ItemId} />}
+      {task.kind === 'research' && <ResearchHistory task={task} onReference={follow} />}
+
+      <LinkedChats task={task} session={session} item={selected?.ItemId} />
+      <Details key={JSON.stringify([task.project, task.status])} task={task} save={save} />
+    </>
+  );
+}
+
+function LinkedChats({ task, session, item }: { task: ConnectedTask; session: string; item?: string }) {
+  const details = useQueries({
+    queries: task.sessions.map(chat => ({
+      queryKey: queryKeys.sessions.detail(chat),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getSession(chat, signal),
+      staleTime: 60_000,
+      retry: false,
+    })),
+  });
+  return (
+    <Section label="Linked chats" count={task.sessions.length}>
+      <ListGroup label="Linked chats">
+        {task.sessions.map((chat, index) => {
+          const here = chat === session;
+          return (
+            <ListRow key={chat} title={details[index]?.data?.title || 'Untitled chat'} to={here ? undefined : taskPath(chat, task.id, item)}
+              meta={here ? 'This chat' : 'Open with this task'} trailing={here ? undefined : <IconChevronRight size={16} aria-hidden />} />
+          );
+        })}
+      </ListGroup>
+    </Section>
+  );
+}
+
+function Details({ task, save }: { task: ConnectedTask; save: Save }) {
+  const [project, setProject] = useState(task.project);
+  const [status, setStatus] = useState(task.status);
+  const dirty = project.trim() !== task.project || status !== task.status;
+  return (
+    <Section label="Details">
+      <Surface>
+        <form onSubmit={e => {
+          e.preventDefault();
+          if (!dirty) return;
+          save.mutate({ id: task.id, ...(project.trim() !== task.project && { project: project.trim() }), ...(status !== task.status && { status }) });
+        }}>
+          <Stack gap="sm">
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+              <TextInput label="Project" maxLength={256} value={project} onChange={e => setProject(e.currentTarget.value)} />
+              <Select label="Status" data={TASK_STATUSES} value={status} allowDeselect={false} onChange={value => value && setStatus(value)} />
+            </SimpleGrid>
+            <Group justify="flex-end">
+              <Button size="xs" variant="light" type="submit" disabled={!dirty} loading={save.isPending}>Save changes</Button>
+            </Group>
+          </Stack>
+        </form>
+      </Surface>
+    </Section>
+  );
+}
+
+function TaskIndex({ linked, all, session, select, pending, saveAndOpen }: {
+  linked: ConnectedTask[]; all: ConnectedTask[]; session: string; select: Pick; pending: boolean; saveAndOpen: (change: Change) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [project, setProject] = useState('');
+  const [search, setSearch] = useState('');
+  const others = all.filter(t => !t.sessions.includes(session) &&
+    `${t.project} ${t.title}`.toLowerCase().includes(search.trim().toLowerCase()));
+  return (
+    <>
+      <Section label="In this chat" count={linked.length}>
+        {linked.length ? (
+          <ListGroup label="Tasks in this chat">
+            {linked.map(t => {
+              const status = taskStatus(t.status);
+              return (
+                <ListRow key={t.id} icon={<StatusIcon status={status.status} label={status.label} />} title={t.title}
+                  meta={[kindLabel(t.kind), t.project, status.label].filter(Boolean).join(' · ')}
+                  trailing={progress(t)} onClick={() => select(t.id)} />
+              );
+            })}
+          </ListGroup>
+        ) : (
+          <EmptyState icon={<IconListCheck size={18} />} title="No tasks in this chat">
+            Substantial work becomes a task on its own. Create one below, or link this chat to existing work.
+          </EmptyState>
+        )}
+      </Section>
+
+      <Section label="New task">
+        <Surface>
+          <form onSubmit={e => {
+            e.preventDefault();
+            if (title.trim()) saveAndOpen({ session, title: title.trim(), project: project.trim() });
+          }}>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                <TextInput label="Task title" maxLength={256} value={title} onChange={e => setTitle(e.currentTarget.value)} />
+                <TextInput label="Project" placeholder="Optional" maxLength={256} value={project} onChange={e => setProject(e.currentTarget.value)} />
+              </SimpleGrid>
+              <Group justify="flex-end">
+                <Button size="xs" variant="light" type="submit" disabled={!title.trim()} loading={pending}>Create task</Button>
+              </Group>
+            </Stack>
+          </form>
+        </Surface>
+      </Section>
+
+      {all.length > linked.length && (
+        <Section label="Link existing task" count={others.length}>
+          <TextInput aria-label="Find task" placeholder="Search tasks or projects" leftSection={<IconSearch size={14} />}
+            value={search} onChange={e => setSearch(e.currentTarget.value)} />
+          {others.length ? (
+            <ListGroup label="Other tasks">
+              {others.slice(0, 30).map(t => (
+                <ListRow key={t.id} icon={<StatusIcon status={taskStatus(t.status).status} label={taskStatus(t.status).label} />} title={t.title}
+                  meta={[kindLabel(t.kind), t.project].filter(Boolean).join(' · ')}
+                  trailing={
+                    <Tooltip label="Link this chat">
+                      <ActionIcon variant="subtle" color="gray" size={32} disabled={pending} aria-label="Link this chat"
+                        onClick={() => saveAndOpen({ id: t.id, session })}>
+                        <IconLink size={16} />
+                      </ActionIcon>
+                    </Tooltip>
+                  } />
+              ))}
+            </ListGroup>
+          ) : <Text size="xs" c="dimmed">No tasks match “{search.trim()}”.</Text>}
+        </Section>
+      )}
+    </>
   );
 }

@@ -3,7 +3,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { render } from '../../../test/render';
 import { WorkspaceCard } from './Workspace';
 import { submitted } from './selection';
-it('drafts only the selected plan item with no auto send', () => {
+it('drafts only the selected plan item with no auto send', async () => {
   const draft = vi.fn();
   render(
     <WorkspaceCard
@@ -13,17 +13,18 @@ it('drafts only the selected plan item with no auto send', () => {
   );
   fireEvent.click(screen.getByLabelText('Select row 2'));
   expect(draft).not.toHaveBeenCalled();
-  const pr = screen.getByRole('button', { name: 'Implement & open PR' });
+  fireEvent.click(screen.getByRole('button', { name: 'Implement & open PR' }));
+  const pr = await screen.findByRole('button', { name: 'Draft implementation' });
   expect(pr).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'team/app' } });
-  expect(pr).toBeDisabled();
+  expect(pr).toBeEnabled(); // base defaults to main
   fireEvent.change(screen.getByLabelText('Base branch'), { target: { value: 'bad base' } });
   expect(pr).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Base branch'), { target: { value: 'release/v2' } });
   expect(draft).not.toHaveBeenCalled();
   fireEvent.click(pr);
   expect(draft.mock.calls[0]?.[0]).toMatch(/\nDelivery: Implement, test and open a PR for team\/app targeting release\/v2\.$/);
-  fireEvent.click(screen.getByRole('button', { name: 'Implement (local)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Implement locally' }));
   expect(draft.mock.calls[1]?.[0]).toMatch(/\nDelivery: Implement locally\.$/);
   expect(draft.mock.calls[0]?.[0]).toContain('Second');
   expect(draft.mock.calls[0]?.[0]).toContain('ItemId');

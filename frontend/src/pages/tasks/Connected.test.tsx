@@ -45,6 +45,6 @@ it('creates a task in the current chat', async () => {
 it('links this chat to an existing task explicitly', async () => {
   const writes = serve();
   render(<TaskDrawer session="new" draft={vi.fn()} />, { route: '/chats/new?task=' });
-  fireEvent.click(await screen.findByText('Link this chat'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Link this chat' }));
   await waitFor(() => expect(writes).toEqual([[`${API_BASE}/connected/abc`, 'PATCH', { session: 'new' }]]));
 });
