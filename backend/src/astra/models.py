@@ -221,6 +221,8 @@ class InsightsTopSession(BaseModel):
     estimated_cost_usd: float | None = None
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 class InsightsResponse(BaseModel):

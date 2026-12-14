@@ -289,6 +289,11 @@ def _daily_series(
     return out
 
 
+def _usage_tokens(u: InsightsModelUsage | InsightsProviderUsage) -> int:
+    """Ranking key: subscription-billed providers report $0, so rank by volume, not cost."""
+    return u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens
+
+
 def _model_provider_breakdown(
     conn: sqlite3.Connection, schema: Schema, cutoff: float | None
 ) -> tuple[list[InsightsModelUsage], list[InsightsProviderUsage]]:
@@ -350,7 +355,7 @@ def _model_provider_breakdown(
         )
         for name, g in models.items()
     ]
-    model_list.sort(key=lambda m: m.estimated_cost_usd, reverse=True)
+    model_list.sort(key=_usage_tokens, reverse=True)
 
     provider_list = [
         InsightsProviderUsage(
@@ -367,7 +372,7 @@ def _model_provider_breakdown(
         )
         for name, g in providers.items()
     ]
-    provider_list.sort(key=lambda p: p.estimated_cost_usd, reverse=True)
+    provider_list.sort(key=_usage_tokens, reverse=True)
     return model_list, provider_list
 
 
@@ -432,10 +437,15 @@ def _source_breakdown(rows: list[sqlite3.Row]) -> list[InsightsSourceUsage]:
 
 
 def _top_sessions(rows: list[sqlite3.Row]) -> list[InsightsTopSession]:
-    def cost_key(row: sqlite3.Row) -> float:
-        return _num(row, "estimated_cost_usd", 0.0)
+    def token_key(row: sqlite3.Row) -> float:
+        return (
+            _num(row, "input_tokens")
+            + _num(row, "output_tokens")
+            + _num(row, "cache_read_tokens")
+            + _num(row, "cache_write_tokens")
+        )
 
-    ranked = sorted(rows, key=cost_key, reverse=True)[:TOP_SESSIONS_LIMIT]
+    ranked = sorted(rows, key=token_key, reverse=True)[:TOP_SESSIONS_LIMIT]
     out = []
     for row in ranked:
         keys = row.keys()
@@ -450,6 +460,8 @@ def _top_sessions(rows: list[sqlite3.Row]) -> list[InsightsTopSession]:
                 estimated_cost_usd=row["estimated_cost_usd"] if "estimated_cost_usd" in keys else None,
                 input_tokens=int(_num(row, "input_tokens")),
                 output_tokens=int(_num(row, "output_tokens")),
+                cache_read_tokens=int(_num(row, "cache_read_tokens")),
+                cache_write_tokens=int(_num(row, "cache_write_tokens")),
             )
         )
     return out

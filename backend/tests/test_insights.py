@@ -156,11 +156,22 @@ def test_numeric_days_window_is_exclusive_boundary(authed: TestClient) -> None:
     assert body_1["totals"]["sessions"] <= body_all["totals"]["sessions"]
 
 
-def test_top_sessions_sorted_by_cost_desc(authed: TestClient) -> None:
+def _tokens(u: dict) -> int:
+    return u["input_tokens"] + u["output_tokens"] + u["cache_read_tokens"] + u["cache_write_tokens"]
+
+
+def test_top_sessions_sorted_by_tokens_desc(authed: TestClient) -> None:
     body = authed.get("/api/insights", params={"days": "all"}).json()
-    costs = [s["estimated_cost_usd"] or 0.0 for s in body["top_sessions"]]
-    assert costs == sorted(costs, reverse=True)
+    tokens = [_tokens(s) for s in body["top_sessions"]]
+    assert tokens == sorted(tokens, reverse=True)
     assert len(body["top_sessions"]) <= 10
+
+
+def test_models_and_providers_sorted_by_tokens_desc(authed: TestClient) -> None:
+    body = authed.get("/api/insights", params={"days": "all"}).json()
+    for key in ("models", "providers"):
+        tokens = [_tokens(u) for u in body[key]]
+        assert tokens == sorted(tokens, reverse=True), key
 
 
 def test_sources_cover_expected_buckets(authed: TestClient) -> None:

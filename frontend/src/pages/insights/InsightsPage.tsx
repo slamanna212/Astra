@@ -90,17 +90,31 @@ export default function InsightsPage() {
   );
 }
 
+type TokenUsage = { input_tokens: number; output_tokens: number; cache_read_tokens?: number; cache_write_tokens?: number };
+
+/** Input + output + cache read/write — the one "tokens" figure every breakdown ranks and shows. */
+function usageTokens(u: TokenUsage): number {
+  return u.input_tokens + u.output_tokens + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0);
+}
+
 function InsightsBody({ data }: { data: InsightsResponse }) {
   const { totals, daily, models, providers, sources, auxiliary, top_sessions: topSessions } = data;
 
   const dailyChartData = daily.map((d) => ({ ...d, label: formatShortDate(d.date) }));
-  const modelChartData = models.slice(0, 8).map((m) => ({
+  // Rank and chart by tokens, not cost: subscription-billed providers (OpenAI, Venice) report
+  // $0, so a cost chart hides them entirely. The API already sorts by tokens; sort again so the
+  // charts never depend on that.
+  const byTokens = <T extends TokenUsage>(rows: T[]) => [...rows].sort((a, b) => usageTokens(b) - usageTokens(a));
+  const sortedModels = byTokens(models);
+  const sortedProviders = byTokens(providers);
+  const sortedTopSessions = byTokens(topSessions);
+  const modelChartData = sortedModels.slice(0, 8).map((m) => ({
     model: m.model,
-    estimated_cost_usd: m.estimated_cost_usd,
+    tokens: usageTokens(m),
   }));
-  const providerDonutData = providers.map((p, i) => ({
+  const providerDonutData = sortedProviders.map((p, i) => ({
     name: p.provider,
-    value: p.estimated_cost_usd,
+    value: usageTokens(p),
     color: paletteColor(i),
   }));
 
@@ -148,8 +162,8 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
               data={modelChartData}
               dataKey="model"
               orientation="vertical"
-              series={[{ name: 'estimated_cost_usd', label: 'Est. cost', color: 'teal.6' }]}
-              valueFormatter={(v) => formatCost(v)}
+              series={[{ name: 'tokens', label: 'Tokens', color: 'teal.6' }]}
+              valueFormatter={(v) => formatTokens(v)}
               withLegend={false}
               yAxisProps={{ width: 110, tickFormatter: (v: string) => (v.length > 16 ? `${v.slice(0, 15)}…` : v) }}
             />
@@ -165,13 +179,11 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {models.map((m) => (
+                    {sortedModels.map((m) => (
                       <Table.Tr key={m.model}>
                         <Table.Td>{m.model}</Table.Td>
                         <Table.Td>{formatCount(m.sessions)}</Table.Td>
-                        <Table.Td>
-                          {formatTokens(m.input_tokens + m.output_tokens + m.cache_read_tokens + m.cache_write_tokens)}
-                        </Table.Td>
+                        <Table.Td>{formatTokens(usageTokens(m))}</Table.Td>
                         <Table.Td>{formatCost(m.estimated_cost_usd)}</Table.Td>
                       </Table.Tr>
                     ))}
@@ -186,10 +198,10 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
           <Stack gap="md">
             {providerDonutData.some((p) => p.value > 0) ? (
               <Center>
-                <DonutChart data={providerDonutData} withLabelsLine withLabels valueFormatter={(v) => formatCost(v)} />
+                <DonutChart data={providerDonutData} withLabelsLine withLabels valueFormatter={(v) => formatTokens(v)} />
               </Center>
             ) : (
-              <Text c="dimmed" size="sm">No cost data for this range.</Text>
+              <Text c="dimmed" size="sm">No token data for this range.</Text>
             )}
             <Table.ScrollContainer minWidth={420}>
               <Table highlightOnHover className={classes.table}>
@@ -202,13 +214,11 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {providers.map((p) => (
+                  {sortedProviders.map((p) => (
                     <Table.Tr key={p.provider}>
                       <Table.Td>{p.provider}</Table.Td>
                       <Table.Td>{formatCount(p.sessions)}</Table.Td>
-                      <Table.Td>
-                        {formatTokens(p.input_tokens + p.output_tokens + p.cache_read_tokens + p.cache_write_tokens)}
-                      </Table.Td>
+                      <Table.Td>{formatTokens(usageTokens(p))}</Table.Td>
                       <Table.Td>{formatCost(p.estimated_cost_usd)}</Table.Td>
                     </Table.Tr>
                   ))}
@@ -281,7 +291,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
         </SectionCard>
       </SimpleGrid>
 
-      <SectionCard title="Top sessions by cost">
+      <SectionCard title="Top sessions by tokens">
         <ScrollArea.Autosize mah={400}>
           <Table.ScrollContainer minWidth={560}>
             <Table highlightOnHover className={classes.table}>
@@ -296,7 +306,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {topSessions.map((s) => (
+                {sortedTopSessions.map((s) => (
                   <Table.Tr key={s.id}>
                     <Table.Td>
                       <Link to={`/chats/${encodeURIComponent(s.id)}`}>{sessionTitle(s)}</Link>
@@ -304,7 +314,7 @@ function InsightsBody({ data }: { data: InsightsResponse }) {
                     <Table.Td>{s.source && <SourceBadge source={s.source} />}</Table.Td>
                     <Table.Td>{s.model ?? '—'}</Table.Td>
                     <Table.Td>{formatDateTime(s.started_at)}</Table.Td>
-                    <Table.Td>{formatTokens(s.input_tokens + s.output_tokens)}</Table.Td>
+                    <Table.Td>{formatTokens(usageTokens(s))}</Table.Td>
                     <Table.Td>{formatCost(s.estimated_cost_usd)}</Table.Td>
                   </Table.Tr>
                 ))}
