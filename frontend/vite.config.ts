@@ -24,6 +24,24 @@ export default defineConfig({
       },
     },
   },
+  // Pre-bundle every Mantine package together at startup. Otherwise the dev server discovers
+  // @mantine/charts only when a lazy route (Insights) first loads, re-optimizes, and the page
+  // can end up with two @mantine/core instances: "MantineProvider was not found".
+  optimizeDeps: {
+    include: [
+      '@mantine/core',
+      '@mantine/hooks',
+      '@mantine/charts',
+      '@mantine/dropzone',
+      '@mantine/modals',
+      '@mantine/notifications',
+      '@mantine/spotlight',
+      'recharts',
+    ],
+  },
+  resolve: {
+    dedupe: ['react', 'react-dom', '@mantine/core', '@mantine/hooks'],
+  },
   server: {
     port: 5173,
     proxy: {
