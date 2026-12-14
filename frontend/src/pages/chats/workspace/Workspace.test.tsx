@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import { render } from '../../../test/render';
 import { WorkspaceCard } from './Workspace';
+import { submitted } from './selection';
 it('drafts only the selected plan item with no auto send', () => {
   const draft = vi.fn();
   render(
@@ -12,9 +13,24 @@ it('drafts only the selected plan item with no auto send', () => {
   );
   fireEvent.click(screen.getByLabelText('Select row 2'));
   expect(draft).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Draft implementation'));
+  const pr = screen.getByRole('button', { name: 'Implement & open PR' });
+  expect(pr).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'team/app' } });
+  expect(pr).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Base branch'), { target: { value: 'bad base' } });
+  expect(pr).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Base branch'), { target: { value: 'release/v2' } });
+  expect(draft).not.toHaveBeenCalled();
+  fireEvent.click(pr);
+  expect(draft.mock.calls[0]?.[0]).toMatch(/\nDelivery: Implement, test and open a PR for team\/app targeting release\/v2\.$/);
+  fireEvent.click(screen.getByRole('button', { name: 'Implement (local)' }));
+  expect(draft.mock.calls[1]?.[0]).toMatch(/\nDelivery: Implement locally\.$/);
   expect(draft.mock.calls[0]?.[0]).toContain('Second');
   expect(draft.mock.calls[0]?.[0]).toContain('ItemId');
-  expect(draft.mock.calls[0]?.[0]).toContain('no publication or deployment');
+  const text = String(draft.mock.calls[0]?.[0]);
+  expect(text).toMatch(/^Implement only these selected items — Options/);
+  const legacy = text.replace('items —', 'items; no publication or deployment —');
+  expect(submitted(text)?.rows[0]?.Item).toBe('Second');
+  expect(submitted(legacy)).toEqual(submitted(text));
   expect(draft.mock.calls[0]?.[0]).not.toContain('First');
 });

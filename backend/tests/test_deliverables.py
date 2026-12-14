@@ -40,6 +40,41 @@ def api(tmp_path, password_hash, monkeypatch):
         yield c, root
 
 
+def test_research_events(api, monkeypatch):
+    from astra import connected
+
+    c, root = api
+    task = {"id": "papers", "sessions": ["s"]}
+    monkeypatch.setattr(
+        connected, "task_for_session", lambda settings, session: task if session == "s" else None
+    )
+    monkeypatch.setattr(connected, "list_tasks", lambda settings: [task])
+    data = {"path": "report.md", "session": "s"}
+    assert c.post(URL, json=data).status_code == 400
+    (root / "report.md").write_text("report text")
+    revision = c.post(URL, json=data).json()
+    c.post(URL, json={**data, "session": "elsewhere"})
+    events = c.get(URL + "/events/session/s").json()
+    assert [e["kind"] for e in events] == ["artifact.failed", "artifact.saved"]
+    assert events[-1]["revision"] == revision["id"]
+    history = URL + "/research/papers"
+    assert c.get(history).json()["events"] == events
+    assert c.get(URL + "/research/other").status_code == 404
+    assert "report text" not in c.get(history).text
+    (root / "report.md").write_text("[Source](https://example.org/info#section)")
+    c.post(URL, json=data)
+    (source,) = c.get(history).json()["sources"]
+    assert source["url"] == "https://example.org/info"
+    notes = {
+        "constraints": ["Under $100"],
+        "eliminated": [{"option": "Pro", "reason": "Cost", "source": source["id"]}],
+    }
+    assert c.put(history, json=notes).status_code == 200
+    assert c.get(history).json()["eliminated"] == notes["eliminated"]
+    notes["eliminated"][0]["source"] = "other"
+    assert c.put(history, json=notes).status_code == 400
+
+
 def test_versions(api):
     c, root = api
     path = root / "notes.md"

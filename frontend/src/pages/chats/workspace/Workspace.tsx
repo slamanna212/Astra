@@ -1,4 +1,4 @@
-import { Badge, Box, Button } from '@mantine/core';
+import { Badge, Box, Button, Flex, Stack, Text, TextInput } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconArrowsSplit,
@@ -133,6 +133,31 @@ export function WorkspaceCard({ card, onReference, running }: { running?: boolea
   return <StandardCard card={card} onReference={onReference}/>;
 }
 
+function Delivery({ card, rows, draft }: { card: Card; rows: Row[]; draft: (text: string) => void }) {
+  const [repo, setRepo] = useState('');
+  const [base, setBase] = useState('');
+  const validRepo = /^[\w-]+\/[\w.-]+$/.test(repo) && !/\/\.{1,2}$/.test(repo);
+  const validBase = /^[\w./-]{1,255}$/.test(base) && !/^-|\.\.|\.$|\.lock(?:\/|$)/.test(base)
+    && base.split('/').every(part => part && !part.startsWith('.'));
+  return (
+    <Stack w="100%" gap="xs">
+      <Text size="xs" c="dimmed">Review and edit in the composer before sending.</Text>
+      <Flex direction={{ base: 'column', sm: 'row' }} gap="xs" wrap="wrap">
+        <TextInput flex={1} miw={0} label="Repository" placeholder="owner/repo" value={repo}
+          onChange={e => setRepo(e.currentTarget.value)} error={repo && !validRepo ? 'Use owner/repo' : undefined} />
+        <TextInput flex={1} miw={0} label="Base branch" placeholder="main" value={base}
+          onChange={e => setBase(e.currentTarget.value)} error={base && !validBase ? 'Check branch name' : undefined} />
+      </Flex>
+      <Flex direction={{ base: 'column', sm: 'row' }} gap="xs" wrap="wrap">
+        <Button h={{ base: 44, sm: 34 }} disabled={!rows.length || !validRepo || !validBase}
+          onClick={() => draft(implementationDraft(card, rows, { repo, base }))}>Implement &amp; open PR</Button>
+        <Button h={{ base: 44, sm: 34 }} variant="subtle" disabled={!rows.length}
+          onClick={() => draft(implementationDraft(card, rows))}>Implement (local)</Button>
+      </Flex>
+    </Stack>
+  );
+}
+
 function StandardCard({card,onReference}:{card:Card;onReference:(s:string)=>void}) {
   const { title, rows, kind } = card;
   const [picked, setPicked] = useState<number[]>([]);
@@ -230,14 +255,7 @@ function StandardCard({card,onReference}:{card:Card;onReference:(s:string)=>void
         />
       )}
       {kind === 'plan' ? (
-        <Button
-          size="compact-sm"
-          variant="light"
-          disabled={!picked.length}
-          onClick={() => onReference(implementationDraft(card, selected))}
-        >
-          Draft implementation<span className={classes.footerCount}>&nbsp;· {picked.length}</span>
-        </Button>
+        <Delivery card={card} rows={selected} draft={onReference} />
       ) : (
         <Button size="compact-sm" variant="light" disabled={!subset.length} onClick={() => draft(follow[kind] ?? 'Discuss')}>
           {follow[kind] ?? 'Discuss'}<span className={classes.footerCount}>&nbsp;· {subset.length}</span>

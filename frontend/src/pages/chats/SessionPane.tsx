@@ -4,6 +4,7 @@ import { notifications } from '@mantine/notifications';
 import {
   IconArchive,
   IconAdjustmentsHorizontal,
+  IconListCheck,
   IconFolders,
   IconPlus,
   IconCopy,
@@ -52,6 +53,7 @@ import { appendLiveActivity, parseLiveActivityData, type LiveActivityEvent } fro
 import { filterAndGroupSkills, type SkillCommandExchange } from '../../lib/skillSlashCommand';
 import { refreshMessages } from '../../lib/refreshMessages';
 import { Transcript } from './transcript/Transcript';
+import { TaskDrawer } from './workspace/TaskDrawer';
 import { WorkspaceScope } from './workspace/Workspace';
 import { ChatComposer } from './ChatComposer';
 import { ComposerTop } from './ComposerTop';
@@ -128,7 +130,14 @@ function SessionDetails({ source, rows, parent }: { source: ReactNode; rows: [st
 export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: string } = {}) {
   const { sessionId: routeSessionId = '' } = useParams();
   const sessionId = sessionIdProp ?? routeSessionId;
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openTasks = () => {
+    setOptionsOpen(false);
+    const next = new URLSearchParams(searchParams);
+    next.set('task', '');
+    next.delete('item');
+    setSearchParams(next);
+  };
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [running, setRunning] = useState(false);
@@ -143,6 +152,10 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
   const interrupted = work?.sessionId === sessionId ? work.record : null;
   const [review, setReview] = useState('');
   const [draft, setDraft] = useComposerDraft(sessionId);
+  // Structured messages must start on the first line and target exactly one task.
+  const insertDraft = (text: string) => {
+    if (!draft.trim() || window.confirm('Replace the current draft? Nothing will be sent.')) setDraft(text);
+  };
   const [exportingFormat, setExportingFormat] = useState<ConversationExportFormat | null>(null);
   // `undefined` = no choice made in this session yet; `null` = explicit "use config default".
   const [modelChoice, setModelChoice] = useState<{ sessionId: string; model?: string | null; provider?: string | null }>({ sessionId });
@@ -771,7 +784,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     setTurnError(null);
     setCompaction(null);
     setRunning(true);
-  }, [reasoningEffort, selectedModel, selectedProvider, sessionId]);
+  }, [reasoningEffort, selectedModel, selectedProvider, sessionId, setLiveTurn, setTurnError, setCompaction, setRunning]);
 
   useEffect(() => {
     const next = queuedMessages[0];
@@ -955,6 +968,11 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           )}
           <ActivityModeControl sessionId={sessionId} value={displayMode} />
           <Group gap={2} wrap="nowrap" justify="flex-end">
+            <Tooltip label="Connected tasks">
+              <ActionIcon variant="subtle" color="gray" aria-label="Connected tasks" onClick={openTasks}>
+                <IconListCheck size={17} />
+              </ActionIcon>
+            </Tooltip>
             <Tooltip label="Rename">
               <ActionIcon variant="subtle" color="gray" onClick={renameConversation} aria-label="Rename conversation">
                 <IconPencil size={17} stroke={1.7} />
@@ -1077,6 +1095,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           </Stack>
           <Stack gap={2}>
             <SheetRow icon={IconPlus} label="New chat" onClick={() => { setOptionsOpen(false); newChat.mutate(); }} />
+            <SheetRow icon={IconListCheck} label="Connected tasks" onClick={openTasks} />
             <SheetRow icon={IconFolders} label="Artifacts from this chat" to={`/deliverables?session=${encodeURIComponent(s.id)}`} />
             <SheetRow icon={IconPencil} label="Rename" onClick={() => { setOptionsOpen(false); renameConversation(); }} />
             <SheetRow
@@ -1118,10 +1137,11 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           </Stack>
         </Stack>
       </Drawer>
+      <TaskDrawer key={`tasks:${sessionId}`} session={sessionId} draft={insertDraft} />
 
       <Box style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Box style={{ flex: 1, minHeight: 0 }}>
-          <WorkspaceScope key={sessionId} append={text => setDraft(prev => prev ? `${prev}\n${text}` : text)}>
+          <WorkspaceScope key={sessionId} append={text => text.startsWith('Implement only these selected items — ') ? insertDraft(text) : setDraft(prev => prev ? `${prev}\n${text}` : text)}>
           <Transcript
             sessionId={sessionId}
             highlightMessageId={highlightMessageId}

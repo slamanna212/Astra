@@ -42,7 +42,7 @@ it('keeps one card across live and saved clean display, suppressing risky output
   view.rerender(show({ ...item, timestamp: 2 }));
   expect(screen.getAllByText('Example scope')).toHaveLength(1);
   fireEvent.click(screen.getByLabelText('Select row 1'));
-  fireEvent.click(screen.getByText('Draft implementation'));
+  fireEvent.click(screen.getByText('Implement (local)'));
   expect(append).toHaveBeenCalledTimes(1);
   view.rerender(show({ ...item, risk: true }));
   expect(screen.queryByText('Example scope')).toBeNull();

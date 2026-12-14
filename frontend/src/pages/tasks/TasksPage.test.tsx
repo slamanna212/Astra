@@ -14,7 +14,7 @@ const task = (status: string, extra: object = {}) => ({
 });
 
 function stub(tasks: object, cron: object = { items: [] }) {
-  const fetch = vi.fn(async (url: string, _init?: RequestInit) => jsonResponse(String(url).includes('/cron') ? cron : tasks));
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => jsonResponse(String(url).endsWith('/connected') ? { tasks: [] } : String(url).includes('/cron') ? cron : tasks));
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }

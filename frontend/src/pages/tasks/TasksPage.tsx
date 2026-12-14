@@ -15,6 +15,8 @@ import { profileQueryKey } from '../../lib/profileScope';
 import { STATUS } from '../../lib/status';
 import { TaskIdentity } from '../chats/TurnIdentity';
 import { route, type Task } from '../chats/turnIdentity';
+import { ConnectedInbox } from './ConnectedInbox';
+import { IncidentInbox } from './IncidentInbox';
 import classes from './TasksPage.module.css';
 
 type Filter = 'all' | 'chat' | 'browser' | 'scheduled';
@@ -287,6 +289,7 @@ export default function TasksPage() {
         </Notice>
       )}
       {missing && <Notice>That task is older than the last 100 or no longer available.</Notice>}
+      {filter !== 'scheduled' && filter !== 'browser' && <><ConnectedInbox /><IncidentInbox /></>}
       {tasks.isPending ? (
         <Text size="sm" c="dimmed">Loading tasks…</Text>
       ) : (
