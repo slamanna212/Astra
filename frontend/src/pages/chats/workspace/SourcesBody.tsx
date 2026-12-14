@@ -4,10 +4,11 @@ import { sourceUrl } from './research';
 import { kilo } from './rowFields';
 import classes from './RichCard.module.css';
 
-export function SourcesBody({ rows, selection }: { rows: Row[]; selection: Selection }) {
+export function SourcesBody({ rows, selection, indices, active }: { rows: Row[]; selection: Selection; indices?: number[]; active?: string }) {
   return (
     <div className={classes.list} data-picking={selection.picked.length > 0 || undefined}>
-      {rows.map((row, index) => {
+      {rows.map((row, position) => {
+        const index = indices?.[position] ?? position;
         const url = sourceUrl(row?.url ?? row?.URL ?? row?.Url);
         if (!url) return null;
         const title = row.title || row.Title;
@@ -20,11 +21,14 @@ export function SourcesBody({ rows, selection }: { rows: Row[]; selection: Selec
         const citation = typeof row.Citation === 'string' && /^\d{1,3}$/.test(row.Citation) ? row.Citation : undefined;
         return (
           <div
-            key={index}
+            key={url.href}
+            data-active={active === url.href || undefined}
             className={`${classes.row} ${classes.sourceRow}`}
             data-selected={selection.picked.includes(index) || undefined}
             data-source={citation}
           >
+            <input type="checkbox" aria-label={`Select source ${index + 1}`} checked={selection.picked.includes(index)}
+              onChange={e => selection.setPicked(e.currentTarget.checked ? [...selection.picked,index] : selection.picked.filter(i=>i!==index))} />
             <span className={classes.citeNum} aria-label={citation ? `Cited ${citation}` : 'Not cited'}>
               {citation || '–'}
             </span>
@@ -37,7 +41,7 @@ export function SourcesBody({ rows, selection }: { rows: Row[]; selection: Selec
                 <div style={{ whiteSpace: 'pre-line' }}>{row.Claim}</div>
               )}
               {typeof row.excerpt === 'string' && row.excerpt && (
-                <details>
+                <details open={active === url.href || undefined}>
                   <summary>{read ? 'Excerpt' : 'Search snippet'}</summary>
                   {row.excerpt.slice(0, 1200)}
                 </details>

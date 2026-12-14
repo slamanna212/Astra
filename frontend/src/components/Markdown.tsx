@@ -1,5 +1,6 @@
 import { buildUrl } from '../api/client';
-import { Anchor, Code, Table, Text } from '@mantine/core';
+import { Citation } from './Citation';
+import { Code, Table, Text } from '@mantine/core';
 import { isValidElement, lazy, memo, Suspense, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
@@ -138,11 +139,7 @@ const tableStyles = {
 // Deliberately no rehype-raw: rendering raw HTML embedded in markdown from a file/tool source is
 // an XSS vector we don't need to take on for a preview pane.
 const baseComponents: Components = {
-  a: ({ href, children, ...props }) => (
-    <Anchor href={href} target="_blank" rel="noreferrer noopener" {...props}>
-      {children}
-    </Anchor>
-  ),
+  a: Citation,
   img: ({ alt, ...props }) => (
     <img {...props} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
   ),

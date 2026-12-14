@@ -4,7 +4,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import type { Card, Row } from './cards';
 
-const limit = 100;
+const limit = 1000;
 const stages = ['Listed', 'Discovered', 'Failed', 'Extracted'];
 
 function object(value: unknown): value is Record<string, unknown> {

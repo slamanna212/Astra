@@ -228,7 +228,8 @@ Artifacts saved during a turn show as chips under the reply: file icon · name �
   - `1 · SEARCH`: DeGoog · N relevant. If `metrics.weak`, a sand line reads "Weak, so Exa was added · +N".
   - `2 · EXTRACT`: Firecrawl · read/total. Rejected count in danger.
   - `3 · SYNTHESIZE`: N sources cited.
-- **Sources card:** rows of citation number (mono teal; `–` if not cited) · title + domain · provider tag (`degoog`/`exa`/`firecrawl`, mono 10 on `--astra-border`) · stage (`Read 4.8k` in green, `Wall`/`Short` in danger). The cited row that's hovered or active gets a teal row tint.
+- **Sources card:** one fixed-footprint §6.5 frame per turn. Update Search (unique pages), Extract (read / failed) and Synthesize (cited) in place. Use StatusIcon, StepBar for extraction coverage, and up to four overlapping local site marks with an overflow count. Never fetch favicons from external hosts. View sources opens a right drawer (full width on phones), not an inline table. Keep search, status filter, pagination, selection, compare, document and export inside it. Show cited entries first; a citation opens its evidence first with the excerpt expanded without scrolling chat.
+- **Drawer:** rows of citation number (mono teal; `–` if not cited) · title + domain · provider tag (`degoog`/`exa`/`firecrawl`, mono 10 on `--astra-border`) · stage (`Read 4.8k` in green, `Wall`/`Short` in danger). The cited row that's hovered or active gets a teal row tint.
 - **Inline citations** are 18px mono chips (`--astra-surface-raised`, teal text). Hovering highlights the source row. The active citation is filled teal.
 - **States:** blocked as private → sand Notice. Insufficient evidence → red Notice. Compare mode → 2-column excerpt card with character counts.
 - Excerpts are always treated as untrusted quoted data. Follow-up actions draft a message; they never act directly.

@@ -22,6 +22,7 @@ import {
 } from '@tabler/icons-react';
 import { StepProgress } from '../../../components/ui/StepProgress';
 import { statusKey } from '../../../lib/status';
+import { ResearchCard } from './ResearchCard';
 import { CardFrame } from './CardFrame';
 import {
   ChartBody,
@@ -32,13 +33,13 @@ import {
   IncidentBody,
   MetricSwitch,
   ReviewBody,
-  SourcesBody,
+
   TableBody,
   TestsBody,
 } from './bodies';
 import { chartSeries, healthWord, itemState } from './rowFields';
 import classes from './RichCard.module.css';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { record } from './measure';
 import { observe } from './observations';
 import type { ActivityBlock } from '../../../lib/turnBlocks';
@@ -47,7 +48,7 @@ import { implementationDraft } from './selection';
 import { Visual } from './Visual';
 import { DocumentPanel } from './DocumentPanel';
 
-const Reference = createContext<null | ((text: string) => void)>(null);
+import { Reference } from './reference';
 export function WorkspaceScope({
   children,
   append,
@@ -127,7 +128,12 @@ const ICONS: Record<string, Icon> = {
 
 const DOCUMENT_KINDS = new Set(['report', 'checkpoint', 'project', 'sources', 'incident']);
 
-export function WorkspaceCard({ card, onReference }: { card: Card; onReference: (s: string) => void }) {
+export function WorkspaceCard({ card, onReference, running }: { running?: boolean; card: Card; onReference: (s: string) => void }) {
+  if(card.kind==='sources') return <ResearchCard card={card} onReference={onReference} running={running}/>;
+  return <StandardCard card={card} onReference={onReference}/>;
+}
+
+function StandardCard({card,onReference}:{card:Card;onReference:(s:string)=>void}) {
   const { title, rows, kind } = card;
   const [picked, setPicked] = useState<number[]>([]);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -176,8 +182,6 @@ export function WorkspaceCard({ card, onReference }: { card: Card; onReference: 
     flush = false;
   } else if (kind === 'review') {
     body = <ReviewBody rows={rows} />;
-  } else if (kind === 'sources') {
-    body = <SourcesBody rows={rows} selection={selection} />;
   } else if (kind === 'diagram' || kind === 'comparison') {
     body = <Visual kind={kind} rows={rows} onReference={onReference} />;
     flush = false;
@@ -260,13 +264,13 @@ export function WorkspaceCard({ card, onReference }: { card: Card; onReference: 
 
 import { ProjectionScope } from './projection';
 
-export function MeasuredCard({card,id}:{card:Card;id:string}) {
+export function MeasuredCard({card,id,running}:{card:Card;id:string;running?:boolean}) {
   const append=useContext(Reference);
   useEffect(()=>{ if (append) record('rendered',id); },[append,id]);
   if (!append) return null;
   const used=()=>record('interacted',id);
   return <div onClickCapture={used} onChangeCapture={used}>
-    <WorkspaceCard card={card} onReference={append} />
+    <WorkspaceCard card={card} onReference={append} running={running} />
   </div>;
 }
 

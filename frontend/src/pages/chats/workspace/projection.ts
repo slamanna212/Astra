@@ -30,7 +30,7 @@ export function historyEvents(entries:TranscriptEntry[]) {
   return events;
 }
 
-export function projections(history:Event[],turn:LiveTurn|null,leading:TurnBlock|null) {
+export function projections(history:Event[],turn:LiveTurn|null,leading:TurnBlock|null,evidence?:Map<string,Card>) {
   const events=history.slice();
   if (turn) {
     // History can catch up before the optimistic row retires on reconnect.
@@ -41,7 +41,7 @@ export function projections(history:Event[],turn:LiveTurn|null,leading:TurnBlock
     for (const block of buildLiveBlocks(turn)) collect(events,'live-turn',block);
   }
   const cards = new Map<string,Card[]>();
-  for (const {key,card} of project(events)) {
+  for (const {key,card} of project(events,evidence)) {
     const target=key===leading?.key?'live-turn':key;
     const list=cards.get(target)??[];
     list.push(card);cards.set(target,list);
