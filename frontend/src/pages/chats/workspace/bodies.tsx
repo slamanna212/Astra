@@ -393,6 +393,9 @@ function reviewLink(row: Row): string {
     const value = field(row, ...names);
     if (value) params.set(key, value);
   }
+  // An open PR is reviewed in place: its number comes from the URL (…/pull/206) or a Number/PR field.
+  const pr = (field(row, 'url', 'link') ?? '').match(/\/pull\/(\d+)/)?.[1] ?? field(row, 'number', 'pr')?.match(/^#?(\d+)$/)?.[1];
+  if (pr) params.set('pr', pr);
   return `/deliverables?${params.toString()}`;
 }
 

@@ -339,6 +339,7 @@ def diff(ctx: Ctx, p: gh.Proposal):
             "expires_at": created + REVIEW_TTL,
             "additions": additions,
             "deletions": deletions,
+            "pr": p.pr,
         }
 
 
@@ -374,8 +375,23 @@ def claim(ctx: Ctx, data: Decision, status: str, comment: str | None = None):
 
 @router.post("/review/changes")
 def request_changes(ctx: Ctx, data: Changes):
-    claim(ctx, data, "changes requested", data.comment)
-    return {"comment": data.comment}
+    proposal = claim(ctx, data, "changes requested", data.comment)
+    if not proposal.pr:
+        return {"comment": data.comment}
+    # Reviewing an open PR: the notes belong on the PR, where the author will see them.
+    try:
+        url = gh.comment(
+            proposal,
+            f"**Changes requested** in Astra review of `{data.sha[:7]}`:\n\n{data.comment}",
+        )
+    except Exception:
+        # Nothing reached the PR: leave the review decidable so the user can retry.
+        with reviews(ctx) as db:
+            db.execute("UPDATE reviews SET status='ready',comment=NULL WHERE id=?", (data.id,))
+        raise
+    with reviews(ctx) as db:
+        db.execute("UPDATE reviews SET url=? WHERE id=?", (url, data.id))
+    return {"comment": data.comment, "url": url}
 
 
 @router.post("/review/approve")
@@ -383,6 +399,9 @@ def approve(ctx: Ctx, data: Decision):
     proposal = claim(ctx, data, "opening")
     url = None
     try:
+        if proposal.pr:
+            url, merged = gh.merge_pr(proposal, data.base_sha, data.sha)
+            return {"url": url, "merged": merged}
         url = gh.create_pr(proposal, data.base_sha, data.sha)
         return {"url": url}
     finally:

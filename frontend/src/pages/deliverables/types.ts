@@ -14,7 +14,8 @@ export type Revision = {
   session_title?: string | null;
 };
 
-export type Proposal = { repo: string; base: string; head: string; title: string };
+/** `pr` set = review an already-open pull request in place; approving merges it. */
+export type Proposal = { repo: string; base: string; head: string; title: string; pr?: number };
 export type DiffLine = { text: string; old?: number; new?: number };
 export type ReviewFile = { path: string; previous?: string; status: string; lines: DiffLine[] };
 export type Decision = { id: string; sha: string; base_sha: string };
@@ -25,6 +26,7 @@ export type LoadedReview = Decision & {
   expires_at?: number;
   additions?: number;
   deletions?: number;
+  pr?: number | null;
 };
 export type HistoryEntry = Decision & { proposal: Proposal; status: string; comment?: string; url?: string; created?: number };
 /** Note key (`path new:12`, or `path` for a file-level note) → text. */

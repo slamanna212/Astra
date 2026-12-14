@@ -35,6 +35,8 @@ class Proposal(BaseModel):
     base: str
     head: str
     title: str = Field(min_length=1, max_length=200)
+    # An already-open PR: review it in place. Approving merges it instead of opening another.
+    pr: int | None = Field(default=None, ge=1, le=10_000_000)
 
     @field_validator("head", "base")
     @classmethod
@@ -140,9 +142,28 @@ def parse_lines(file):
     return lines
 
 
+def pull(client, p, base=None, head=None):
+    """The open PR for this exact branch pair, or a 409 explaining why it can't be used."""
+    obj = client.get(f"pulls/{p.pr}").raise_for_status().json()
+    if obj["state"] != "open" or obj.get("merged"):
+        raise HTTPException(409, f"PR #{p.pr} is {'merged' if obj.get('merged') else obj['state']}")
+    if (
+        obj["head"]["ref"] != p.head
+        or obj["base"]["ref"] != p.base
+        or obj["head"]["repo"]["full_name"] != p.repo
+        or obj["base"]["repo"]["full_name"] != p.repo
+        or (head and obj["head"]["sha"] != head)
+    ):
+        raise HTTPException(
+            409, f"PR #{p.pr} doesn't match {p.head} → {p.base} at the reviewed commit"
+        )
+    return obj
+
+
 def inspect_diff(p, base, data):
     blockers = []
-    if (
+    # An open PR may sit behind a moving base; GitHub refuses the merge if that conflicts.
+    if not p.pr and (
         data["base_commit"]["sha"] != base
         or data["merge_base_commit"]["sha"] != base
         or data["status"] != "ahead"
@@ -171,6 +192,9 @@ def inspect_diff(p, base, data):
         if not lines:
             blockers.append("Incomplete or unavailable patch: " + path)
         files.append({"path": path, "status": status, "previous": previous, "lines": lines})
+    if p.pr and not p.intended and not p.deletions:
+        # The open PR is the declared scope; nothing to cross-check it against.
+        return files, blockers
     intended = set(p.intended)
     blockers.extend("Unexpected: " + x for x in sorted(actual - intended))
     blockers.extend("Missing: " + x for x in sorted(intended - actual))
@@ -183,6 +207,8 @@ def compare(p):
     with github(p) as client:
         base = ref(client, p.base)
         head = ref(client, p.head)
+        if p.pr:
+            pull(client, p, head=head)
         with client.stream(
             "GET", f"compare/{base}...{head}", headers={"Accept": "application/vnd.github+json"}
         ) as result:
@@ -241,3 +267,44 @@ def create_pr(p, base, head):
                     409, "PR returned unexpected refs. Inspect GitHub before proceeding."
                 )
         return f"https://github.com/{p.repo}/pull/{int(pull['number'])}"
+
+
+def comment(p, body):
+    """Post review notes on the open PR. Returns the comment URL."""
+    with github(p) as client:
+        pull(client, p)
+        made = client.post(f"issues/{p.pr}/comments", json={"body": body}).raise_for_status().json()
+        return str(made["html_url"])
+
+
+def merge_pr(p, base, head):
+    """Merge the reviewed open PR at exactly the reviewed head. Never merges a newer commit."""
+    with github(p) as client:
+        if ref(client, p.head) != head:
+            raise HTTPException(409, "The PR has new commits. Review the new diff.")
+        obj = pull(client, p, head=head)
+        if obj.get("mergeable") is False:
+            raise HTTPException(
+                409, f"PR #{p.pr} has conflicts with {p.base}. Update the branch first."
+            )
+        repo = client.get(f"https://api.github.com/repos/{p.repo}").raise_for_status().json()
+        method = next(
+            (
+                m
+                for m, key in (
+                    ("merge", "allow_merge_commit"),
+                    ("squash", "allow_squash_merge"),
+                    ("rebase", "allow_rebase_merge"),
+                )
+                if repo.get(key, m == "merge")
+            ),
+            "merge",
+        )
+        result = client.put(f"pulls/{p.pr}/merge", json={"sha": head, "merge_method": method})
+        if result.status_code in (405, 409):
+            message = result.json().get("message", "GitHub refused the merge")
+            raise HTTPException(409, f"Not merged: {message}")
+        result.raise_for_status()
+        if not result.json().get("merged"):
+            raise HTTPException(409, "GitHub didn't confirm the merge. Check the PR.")
+        return f"https://github.com/{p.repo}/pull/{p.pr}", str(result.json()["sha"])
