@@ -1,3 +1,6 @@
+import { adaptInfrastructure } from './infrastructure';
+import { adaptTests } from './testRuns';
+import { adaptResearch } from './research';
 export type Row = Record<string, string>;
 export type Card = { kind: string; title: string; rows: Row[]; source?: string };
 
@@ -83,6 +86,7 @@ export function adapt(name: string, raw: string, args?: unknown): Card | null {
   }
   if (!obj(data) && !Array.isArray(data)) return null;
   const d = obj(data) ? data : {};
+  if (name === 'web_search' || name === 'web_extract') return adaptResearch(name, data);
   if (d.error || d.success === false) return null;
   if (name === 'clarify') {
     const rows = (Array.isArray(d.responses) ? d.responses : [d])
@@ -91,36 +95,15 @@ export function adapt(name: string, raw: string, args?: unknown): Card | null {
       .filter((r) => r.Answer);
     return rows.length ? { title: 'Recorded answers', kind: 'receipt', rows } : null;
   }
-  if (name === 'terminal' && typeof d.output === 'string') {
-    const stats = [...d.output.matchAll(/\b(\d+) (passed|failed|skipped|errors?|xfailed|xpassed)\b/g)].slice(
-      -12,
-    );
-    if (
-      stats.length &&
-      /\b(?:pytest|vitest|npm test|npm run test)\b/.test(obj(args) ? String(args.command) : '')
-    )
-      return {
-        title: 'Test output',
-        kind: 'tests',
-        rows: stats.map((m) => ({ Result: m[2]!, Count: m[1]!, Exit: String(d.exit_code ?? 'unknown') })),
-      };
-    return null;
-  }
-  if (name === 'web_search' || name === 'web_extract') {
-    const rows = extract((obj(d.data) ? d.data.web : null) ?? d.results ?? d.sources)
-      .filter((r) => r.url)
-      .map((r) => ({
-        Stage: name === 'web_search' ? 'Discovered' : r.content ? 'Extracted' : 'Listed',
-        ...r,
-      }));
-    return rows.length ? { title: 'Research sources', kind: 'sources', rows } : null;
-  }
+  if (name === 'terminal') return adaptTests(d, args);
+  const infra = adaptInfrastructure(name, data);
+  if (infra || name.startsWith('mcp__homelab__')) return infra;
   if (name === 'todo_list' && Array.isArray(d.todos)) {
     const rows = extract(d.todos);
     return rows.length ? { title: 'Work tracker', kind: 'tracker', rows } : null;
   }
   const m =
-    /^mcp__(homelab|opentodo|orbit|kcwed|home_assistant|cloudflare_api)__(get_|list_|search_|today_summary|ha_get_|ha_search|ha_list_)(\w*)$/.exec(
+    /^mcp__(opentodo|orbit|kcwed|home_assistant|cloudflare_api)__(get_|list_|search_|today_summary|ha_get_|ha_search|ha_list_)(\w*)$/.exec(
       name,
     );
   if (!m) return null;
@@ -145,7 +128,7 @@ export function adapt(name: string, raw: string, args?: unknown): Card | null {
   return rows.length
     ? {
         title: `${m[1]} · ${(m[3] || 'today').replaceAll('_', ' ')}`,
-        kind: m[1] === 'homelab' ? 'deployment' : m[1]!,
+        kind: m[1]!,
         rows,
       }
     : null;

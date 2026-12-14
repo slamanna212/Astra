@@ -78,9 +78,10 @@ def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
         if not worker:
             await capabilities.startup(ctx)
         if settings.hermes_src is not None:
-            from astra.workspace import install_workspace
+            from astra.workspace import CARD_POLICY, install_workspace
 
             await anyio.to_thread.run_sync(lambda: install_workspace(worker=worker))
+            ctx.chat.workspace_policy = CARD_POLICY
             if not worker:
                 install_research("default")
         consumer_task = asyncio.create_task(

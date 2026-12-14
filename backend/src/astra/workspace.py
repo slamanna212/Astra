@@ -2,18 +2,26 @@
 
 import json
 
+CARD_POLICY = (
+    "In Astra, use tool_describe then tool_call for present_workspace without waiting to be asked: "
+    "plan for proposed steps, tracker or table for multi-item status, comparison or chart for "
+    "measured numbers only (never invent scores). Keep simple answers in prose. Don't repeat rows in Markdown. "
+    "For submitted selections, call present_workspace (kind=tracker) to update progress with "
+    "Item, Status, ItemId copied exactly from user-selected rows. Display only; never infer release authority."
+)
+
 # Every kind and the columns its card reads. The frontend keeps the same list in
 # frontend/src/pages/chats/workspace/cards.ts (WORKSPACE_KINDS); tests/test_workspace.py fails if
 # the two drift. "memory" is added for the default bot only.
 GUIDE = {
     "plan": "proposed steps the user can pick. Step, Status (done | in progress | open), optional Detail",
-    "tracker": "progress on work in flight. Item, Status (done | in progress | open), optional Detail",
+    "tracker": "progress on work in flight. Item, Status (done | in progress | open), optional Detail; include exact ItemId for submitted selections",
     "decision": "questions the user must answer before you go on. Question, Options (choices separated by |)",
     "deployment": "apps or services and their health. Name, Namespace, Health (Healthy | Degraded | Progressing | Missing), Sync (Synced | OutOfSync), Restarts",
     "incident": "alerts or problems. Severity (critical | warning | info), Alert, Detail, optional Since",
     "tests": "test-run totals. Result (passed | failed | skipped), Count",
     "chart": "numbers to compare. first column is the label, then one or more numeric columns (each is a switchable metric)",
-    "comparison": "options scored on criteria. first column is the option, then one numeric column per criterion",
+    "comparison": "options compared on measured criteria only. first column is the option, then one numeric column per criterion",
     "diagram": "connections. From, To",
     "sources": "evidence you used. Title, URL, optional Provider, Stage",
     "review": "a pull request for the user to review. Repo, Title, Head, Base, Additions, Deletions, Files, optional Summary (points separated by |), URL",

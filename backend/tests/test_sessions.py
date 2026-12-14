@@ -118,6 +118,44 @@ def test_default_listing_excludes_subagent_but_source_filter_returns_them(
     assert all(i["source"] == "subagent" for i in only_subagent)
 
 
+def test_inherited_source_delegates_are_nested_not_chats() -> None:
+    from astra.messages import list_child_sessions
+    from astra.sessions import count_sessions_by_status
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE sessions(id TEXT, source TEXT, parent_session_id TEXT, model_config TEXT, started_at REAL, message_count INTEGER)")
+    conn.executemany("INSERT INTO sessions VALUES (?,?,?,?,?,1)", [
+        ("root", "webui", None, None, 1),
+        ("fork", "webui", "root", '{"_branched_from":"root"}', 2),
+        ("compression", "webui", "root", '{}', 3),
+        ("bad", "webui", "root", '{', 4),
+        ("legacy", "subagent", "root", None, 5),
+        ("child", "webui", "root", '{"_delegate_from":"root"}', 6),
+        ("nested", "webui", "child", '{"_delegate_from":"child"}', 7),
+    ])
+    schema = Schema({"sessions": frozenset(r[1] for r in conn.execute("PRAGMA table_info(sessions)"))})
+    top = {"root", "fork", "compression", "bad"}
+    children = {"legacy", "child", "nested"}
+    for sources, expected in [
+        (("webui", "cli", "tui", "discord"), top),
+        ((), top),  # All: children nested, not duplicated
+        (("subagent",), children),
+        (("webui", "subagent"), top | children),
+    ]:
+        items, _ = list_sessions(conn, schema, ListParams(sources=sources))
+        counts = {item.id: item.child_count for item in items}
+        assert set(counts) == expected
+        assert count_sessions_by_status(conn, schema, "active", sources) == len(expected)
+        if "root" in expected:
+            assert counts["root"] == 2
+        if "child" in expected:
+            assert counts["child"] == 1
+    assert [row.id for row in list_child_sessions(conn, schema, "root")] == ["legacy", "child"]
+    assert [row.id for row in list_child_sessions(conn, schema, "child")] == ["nested"]
+    conn.close()
+
+
 def test_source_filter_repeatable(authed: TestClient, fixture_db_path: Path) -> None:
     rows = _all_rows(fixture_db_path)
     items, _ = _walk(authed, limit=5, source=["cli", "tui"], status="all")

@@ -10,6 +10,7 @@ import type { InsightsRange, InsightsResponse } from '../../api/types';
 import { SourceBadge } from '../../components/SourceBadge';
 import { EmptyState, Metric, Notice, PageBody, PageHeader, Section } from '../../components/ui';
 import classes from './Insights.module.css';
+import { counts } from '../chats/workspace/measure';
 import {
   formatCost,
   formatCount,
@@ -52,6 +53,14 @@ function SectionCard({ title, children }: { title: string; children: React.React
   );
 }
 
+function CardCounts() {
+  const [data] = useState(() => counts());
+  return <SectionCard title="Workspace cards · this browser and profile · all time">
+    <Text size="sm">{data.eligible} eligible results · {data.rejected} rejected · {data.rendered} cards rendered · {data.interacted} cards used</Text>
+    <Text size="xs" c="dimmed">Mounted activity only. Results can combine into one card. Reloading starts a new observation.</Text>
+  </SectionCard>;
+}
+
 export default function InsightsPage() {
   const [range, setRange] = useState<InsightsRange>('30');
   const tz = useMemo(() => browserTimeZone(), []);
@@ -74,6 +83,7 @@ export default function InsightsPage() {
           data={RANGE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
         />
       </PageHeader>
+      <CardCounts />
       {query.isPending && <Text size="sm" c="dimmed">Loading insights…</Text>}
       {query.isError && (
         <Notice status="failed" title="Failed to load insights">

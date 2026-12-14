@@ -1,3 +1,5 @@
+import { MeasuredCard } from '../workspace/Workspace';
+import { ProjectionScope, historyEvents, projections } from '../workspace/projection';
 import { Alert, Center, Loader, UnstyledButton } from '@mantine/core';
 import { IconArrowDown } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -160,6 +162,8 @@ export const Transcript = memo(function Transcript({
   }, [liveLeading, onLeadingChange]);
   useEffect(() => () => onLeadingChange?.(null), [onLeadingChange]);
 
+  const history = useMemo(()=>historyEvents(entries),[entries]);
+  const projected = useMemo(()=>projections(history,liveVisible?liveTurn:null,liveLeading),[history,liveVisible,liveTurn,liveLeading]);
   const rows = useMemo<Row[]>(() => {
     const list = continuation.rows.slice();
     for (const exchange of skillCommands) {
@@ -413,6 +417,7 @@ export const Transcript = memo(function Transcript({
       onPointerDown={onPointerDown}
       data-testid="transcript-scroller"
     >
+      <ProjectionScope.Provider value={sessionId}>
       <div style={{ position: 'relative', height: virtualizer.getTotalSize(), width: '100%' }}>
         {virtualizer.getVirtualItems().map((item) => {
           const row = rows[item.index];
@@ -477,11 +482,15 @@ export const Transcript = memo(function Transcript({
                     onRetry={onRetryLiveTurn}
                   />
                 )}
+                {projected.get(row.key)?.map((card,i)=>(
+                  <MeasuredCard key={`${card.kind}-${i}`} id={`${sessionId}:${row.key}:${card.kind}:${i}`} card={card} />
+                ))}
               </div>
             </div>
           );
         })}
       </div>
+      </ProjectionScope.Provider>
       {!nearBottom && (
         <div className={classes.jumpDock}>
           <UnstyledButton className={classes.jumpToLatest} onClick={jumpToLatest} aria-label="Jump to latest">

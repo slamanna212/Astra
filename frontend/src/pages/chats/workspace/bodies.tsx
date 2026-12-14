@@ -1,10 +1,10 @@
 import { ActionIcon, Badge, Button, Checkbox, Group, SegmentedControl, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconChevronLeft, IconChevronRight, IconGitPullRequest, IconSearch } from '@tabler/icons-react';
 import { Link } from 'react-router';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { isStatusWord, statusOf } from '../../../lib/status';
 import type { Row } from './cards';
-import { chartSeries, field, healthWord, hostOf, itemState, kilo, num, PAGE_SIZE, rowTitle } from './rowFields';
+import { chartSeries, field, healthWord, itemState, num, PAGE_SIZE, rowTitle } from './rowFields';
 import classes from './RichCard.module.css';
 
 export interface Selection {
@@ -239,41 +239,8 @@ export function ChecklistBody({ rows, selection, round, due }: { rows: Row[]; se
   );
 }
 
-/** Test results: passed / failed / skipped metrics and a proportional bar. */
-export function TestsBody({ rows }: { rows: Row[] }) {
-  const totals = { passed: 0, failed: 0, skipped: 0 };
-  for (const row of rows) {
-    const result = (field(row, 'result') ?? '').toLowerCase();
-    const count = num(field(row, 'count')) ?? 0;
-    // The adapter keeps every match; the last summary line per kind wins.
-    if (result === 'passed' || result === 'xpassed') totals.passed = count;
-    else if (result === 'failed' || result.startsWith('error')) totals.failed = Math.max(totals.failed, count);
-    else if (result === 'skipped' || result === 'xfailed') totals.skipped = count;
-  }
-  const total = totals.passed + totals.failed + totals.skipped || 1;
-  const metric = (label: string, value: number, color: string) => (
-    <div>
-      <div className={classes.metricValue} style={{ color }}>{value}</div>
-      <div className={classes.metricLabel}>{label}</div>
-    </div>
-  );
-  return (
-    <>
-      <div className={classes.metrics}>
-        {metric('passed', totals.passed, 'var(--astra-ok)')}
-        {metric('failed', totals.failed, totals.failed ? 'var(--astra-danger)' : 'var(--astra-text)')}
-        {metric('skipped', totals.skipped, 'var(--astra-text-dim)')}
-      </div>
-      <div className={classes.testBar} role="img" aria-label={`${totals.passed} passed, ${totals.failed} failed, ${totals.skipped} skipped`}>
-        {totals.passed > 0 && <span style={{ flex: totals.passed / total, background: 'var(--astra-ok)' }} />}
-        {totals.failed > 0 && <span style={{ flex: totals.failed / total, background: 'var(--astra-danger)' }} />}
-        {totals.skipped > 0 && <span style={{ flex: totals.skipped / total, background: 'var(--astra-border-strong)' }} />}
-      </div>
-    </>
-  );
-}
+export { TestsBody } from './TestsBody';
 
-/** Alerts: severity pill · name · mono detail. */
 export function IncidentBody({ rows, selection }: { rows: Row[]; selection: Selection }) {
   return (
     <div className={classes.list} data-picking={selection.picked.length > 0 || undefined}>
@@ -417,42 +384,7 @@ export function DecisionBody({ rows, answers, onAnswer }: { rows: Row[]; answers
   );
 }
 
-const PROVIDERS = new Set(['degoog', 'exa', 'firecrawl']);
-
-/** Research sources: citation · title + domain · provider tag · stage. */
-export function SourcesBody({ rows, selection }: { rows: Row[]; selection: Selection }) {
-  return (
-    <div className={classes.list} data-picking={selection.picked.length > 0 || undefined}>
-      {rows.map((row, index) => {
-        const url = field(row, 'url');
-        const provider = (field(row, 'provider') ?? '').toLowerCase();
-        const characters = field(row, 'characters');
-        const stage = field(row, 'stage') ?? '';
-        let stageText: ReactNode = stage;
-        let tone: 'ok' | 'bad' | undefined;
-        if (characters || field(row, 'content')) {
-          stageText = `Read ${kilo(characters) || ''}`.trim();
-          tone = 'ok';
-        } else if (/wall|short|reject|fail/i.test(stage)) {
-          tone = 'bad';
-        } else if (stage === 'Discovered') {
-          stageText = 'Found';
-        }
-        return (
-          <div key={index} className={`${classes.row} ${classes.sourceRow}`} data-selected={selection.picked.includes(index) || undefined} data-source={index + 1}>
-            <span className={classes.citeNum}>{index + 1}</span>
-            <span className={classes.rowTitle}>
-              {url ? <a className={classes.link} href={url} target="_blank" rel="noreferrer noopener">{rowTitle(row)}</a> : rowTitle(row)}
-              <div className={classes.mono}>{hostOf(url)}</div>
-            </span>
-            {PROVIDERS.has(provider) ? <span className={classes.providerTag}>{provider}</span> : <span />}
-            <span className={classes.stage} data-tone={tone}>{stageText}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+export { SourcesBody } from './SourcesBody';
 
 /** The Review tab, prefilled with this pull request's repo, branches and title. */
 function reviewLink(row: Row): string {
