@@ -6,6 +6,11 @@ export type Task = {
   started_at: number;
   duration_ms: number;
   seq: number;
+  /** Chat title from state.db (null when untitled). */
+  title?: string | null;
+  /** Tool step counts for this turn and the one running now. */
+  steps?: { done: number; failed: number; running: number; total: number };
+  step?: string | null;
   identity?: {
     provider?: string | null;
     model?: string | null;

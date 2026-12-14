@@ -17,7 +17,7 @@ import logging
 import queue
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -175,3 +175,21 @@ class StateDB:
             return True
         except (sqlite3.Error, StateDBUnavailable):
             return False
+
+
+async def session_titles(db: StateDB, ids: Iterable[str]) -> dict[str, str]:
+    """Chat titles for display (Task center, artifacts, browser). Read-only; untitled or
+    missing chats are left out, and a state.db error yields no titles rather than failing."""
+    wanted = sorted({i for i in ids if i})
+    if not wanted:
+        return {}
+
+    def read(conn: sqlite3.Connection) -> dict[str, str]:
+        marks = ",".join("?" * len(wanted))
+        rows = conn.execute(f"SELECT id, title FROM sessions WHERE id IN ({marks})", wanted)
+        return {row[0]: row[1] for row in rows if row[1]}
+
+    try:
+        return await db.run(read)
+    except (sqlite3.Error, StateDBUnavailable):
+        return {}

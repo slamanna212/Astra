@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from astra import browser_activity as a
 
 
@@ -89,3 +91,24 @@ def test_read_only_preview(monkeypatch, tmp_path):
     assert asyncio.run(a.observe(lease, False)) == {"boxes": [[0, 0, 1, 1, 0]]}
     assert asyncio.run(a.observe(lease, True)) == {"rows": [["Blue"]]}
     assert calls.count("close") == 2
+
+
+@pytest.mark.parametrize(
+    ("code", "label"),
+    [
+        ('await page.goto("https://grafana.lan/d/x?token=secret")', "navigate · grafana.lan"),
+        ("await page.click('text=Disk I/O panel')", "click · Disk I/O panel"),
+        ('await page.select_option("#range", "6h")', "select · #range"),
+        ('await page.fill("#password", "hunter2")', "type"),
+        ('await page.wait_for_selector("text=dashboard loaded")', "wait · dashboard loaded"),
+        ("await page.mouse.wheel(0, 400)", "scroll"),
+        ('cpu = await page.inner_text(".cpu")', "read"),
+        ("x = 1", "step"),
+        (None, "step"),
+    ],
+)
+def test_step_labels_never_show_typed_values_or_url_paths(code, label):
+    from astra.browser_activity import step_label
+
+    assert step_label(code) == label
+    assert "hunter2" not in step_label(code) and "token" not in step_label(code)

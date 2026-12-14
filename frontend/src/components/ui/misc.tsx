@@ -60,7 +60,7 @@ export interface InventoryGroup {
 /** Collapsible name lists as Pills, replacing raw `<details>` + comma-joined strings (DESIGN.md §5). */
 export function Inventory({ groups }: { groups: InventoryGroup[] }) {
   return (
-    <Accordion variant="separated" chevronPosition="right" multiple>
+    <Accordion variant="default" chevronPosition="right" multiple className={classes.inventory}>
       {groups.map((group) => (
         <Accordion.Item key={group.key} value={group.key}>
           <Accordion.Control>
@@ -72,7 +72,7 @@ export function Inventory({ groups }: { groups: InventoryGroup[] }) {
           <Accordion.Panel>
             {group.names?.length ? (
               <Group gap={6}>
-                {group.names.map((name) => <Pill key={name} size="sm">{name}</Pill>)}
+                {group.names.map((name) => <Pill key={name} size="sm" className={classes.pill}>{name}</Pill>)}
               </Group>
             ) : (
               <Text size="xs" c="dimmed">{group.empty ?? 'None recorded'}</Text>

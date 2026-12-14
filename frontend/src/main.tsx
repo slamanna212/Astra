@@ -44,17 +44,29 @@ setUnauthorizedHandler(() => {
   void router.navigate(`/login?next=${next}`, { replace: true }).then(() => markSignedOut(queryClient));
 });
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
-      <Notifications />
-      <QueryClientProvider client={queryClient}>
-        <ModalsProvider>
-          <Suspense fallback={null}>
-            <RouterProvider router={router} />
-          </Suspense>
-        </ModalsProvider>
-      </QueryClientProvider>
-    </MantineProvider>
-  </StrictMode>,
-);
+function render() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <MantineProvider theme={theme} defaultColorScheme="auto">
+        <Notifications />
+        <QueryClientProvider client={queryClient}>
+          <ModalsProvider>
+            <Suspense fallback={null}>
+              <RouterProvider router={router} />
+            </Suspense>
+          </ModalsProvider>
+        </QueryClientProvider>
+      </MantineProvider>
+    </StrictMode>,
+  );
+}
+
+// Preview mode answers /api in the browser. The env check is static, so production builds drop it.
+if (import.meta.env.VITE_ASTRA_MOCK === '1') {
+  void import('./dev/mock/install').then(({ installMockApi }) => {
+    installMockApi();
+    render();
+  });
+} else {
+  render();
+}

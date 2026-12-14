@@ -90,3 +90,29 @@ async def test_sequence_and_single_terminal(base_settings):
     assert all(f.turn_id == turn.turn_id for f in frames)
     assert frames[-1].status == 'completed'
     await manager.close()
+
+
+@pytest.mark.anyio
+async def test_step_counts_follow_tool_events(base_settings):
+    from astra.chat import Turn
+    manager = ChatManager(base_settings)
+    turn = Turn('s', 'hidden', None, None)
+    for event, name, error in [
+        ('tool.started', 'terminal', False), ('tool.started', 'read_file', False),
+        ('tool.completed', 'terminal', False), ('tool.completed', 'read_file', True),
+        ('tool.started', 'web_fetch', False),
+    ]:
+        manager._emit(turn, 'tool', {'event': event, 'name': name, 'is_error': error})
+    task = turn.snapshot()
+    assert task.steps.model_dump() == {'done': 1, 'failed': 1, 'running': 1, 'total': 3}
+    assert task.step == 'web_fetch'
+    manager._emit(turn, 'done', {})
+    assert turn.snapshot().step is None
+    await manager.close()
+
+
+def test_stored_rows_without_steps_still_load(tmp_path):
+    from astra.turn_store import Task
+    old = '{"turn_id":"t","session_id":"s","operation":"chat","status":"completed","started_at":1,"ended_at":2,"duration_ms":1000,"seq":3}'
+    task = Task.model_validate_json(old)
+    assert task.steps.total == 0 and task.step is None and task.title is None

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from astra.capability_runtime import Registry, identifier
 from astra.chat import _load_chat_config, _profile_name
 from astra.deps import AppContext, Ctx
+from astra.sessions import get_session
 from astra.skills_data import list_skills
 
 router = APIRouter(prefix="/api/capabilities", tags=["capabilities"])
@@ -81,8 +82,15 @@ def _inspect(ctx: AppContext, registry: Registry):
                 }
             )
     enabled = _section(config, "compression").get("enabled")
+    snapshot = registry.snapshot()
+    servers = _section(config, "mcp_servers")
+    for server in snapshot.get("servers", []):
+        # Only the optional human description; never env, headers, args or URLs (they hold tokens).
+        block = servers.get(server.get("name")) if isinstance(servers.get(server.get("name")), dict) else {}
+        text = block.get("description")
+        server["description"] = text.strip()[:200] if isinstance(text, str) and text.strip() else None
     return {
-        **registry.snapshot(),
+        **snapshot,
         "context": {
             "profile": "default",
             "workspace": str(ctx.settings.workspace_dir),
@@ -95,9 +103,25 @@ def _inspect(ctx: AppContext, registry: Registry):
     }
 
 
+async def _with_usage(ctx: AppContext, result: dict) -> dict:
+    """Add each cached chat's title and context use from state.db (read-only)."""
+    for entry in result["context"]["sessions"]:
+        entry.update(title=None, context_tokens=None, context_length=None)
+        if not entry["id"]:
+            continue
+        try:
+            detail = await ctx.db.run_with_schema(lambda conn, schema, sid=entry["id"]: get_session(conn, schema, sid))
+        except Exception:
+            continue
+        if detail is not None:
+            entry.update(title=detail.title, context_tokens=detail.context_tokens, context_length=detail.context_length)
+    return result
+
+
 @router.get("")
 async def capabilities(ctx: Ctx):
-    return await anyio.to_thread.run_sync(_inspect, ctx, _registry(ctx))
+    result = await anyio.to_thread.run_sync(_inspect, ctx, _registry(ctx))
+    return await _with_usage(ctx, result)
 
 
 @router.post("/refresh")

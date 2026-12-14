@@ -17,6 +17,7 @@ from astra.chat import (
     _config_model_aliases,
     _load_chat_config,
 )
+from astra.db import session_titles
 from astra.deps import Ctx
 from astra.models import (
     ChatActive,
@@ -40,7 +41,11 @@ router = APIRouter(prefix="/api", tags=["chat"])
 
 @router.get('/tasks')
 async def tasks(ctx: Ctx, limit: int = Query(100, ge=1, le=1000)) -> Tasks:
-    return await ctx.chat.tasks(limit)
+    result = await ctx.chat.tasks(limit)
+    names = await session_titles(ctx.db, (task.session_id for task in [*result.active, *result.history]))
+    for task in [*result.active, *result.history]:
+        task.title = names.get(task.session_id)
+    return result
 
 
 @router.get("/chat/active", response_model=ChatActive)

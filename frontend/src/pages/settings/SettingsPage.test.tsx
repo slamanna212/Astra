@@ -35,7 +35,7 @@ describe('SettingsPage', () => {
 
   it('shows system status once /api/status resolves', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(makeStatus()));
-    render(<SettingsPage />);
+    render(<SettingsPage />, { route: '/settings?section=account' });
 
     expect(await screen.findByText('v0.9.0')).toBeInTheDocument();
     expect(screen.getByText('86')).toBeInTheDocument();
@@ -45,7 +45,7 @@ describe('SettingsPage', () => {
 
   it('shows a degraded badge and reason when the state database is unreachable', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(makeStatus({ state_db_ok: false })));
-    render(<SettingsPage />);
+    render(<SettingsPage />, { route: '/settings?section=account' });
 
     expect(await screen.findByText('Degraded')).toBeInTheDocument();
     expect(screen.getByText('Unreachable')).toBeInTheDocument();
@@ -53,7 +53,7 @@ describe('SettingsPage', () => {
 
   it('shows an error state when the status request fails', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ detail: 'nope' }, 500));
-    render(<SettingsPage />);
+    render(<SettingsPage />, { route: '/settings?section=account' });
 
     expect(await screen.findByText('Failed to load system status')).toBeInTheDocument();
   });
@@ -61,7 +61,7 @@ describe('SettingsPage', () => {
   it('changes the color scheme', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(makeStatus()));
     const user = userEvent.setup();
-    render(<SettingsPage />);
+    render(<SettingsPage />, { route: '/settings?section=appearance' });
 
     await user.click(screen.getByText('Dark'));
     // SegmentedControl re-renders with the new value selected; no crash / no stray request.
@@ -73,7 +73,8 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
 
-    await user.click(screen.getByText('Large'));
+    await user.click(screen.getByText('L'));
+    expect(getUiPreferences().chatFontSize).toBe('lg');
     expect(screen.getByLabelText('Chat font size')).toBeInTheDocument();
   });
 
@@ -93,7 +94,7 @@ describe('SettingsPage', () => {
 
     await user.click(screen.getByText('Diagnostic'));
     expect(getUiPreferences().activityDisplayMode).toBe('diagnostic');
-    expect(screen.getByText(/a chat's header can override it/)).toBeInTheDocument();
+    expect(screen.getByText(/Each chat can override this/)).toBeInTheDocument();
   });
 
   it('picks how your messages look', async () => {
@@ -101,7 +102,19 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
 
-    await user.click(screen.getByText('Edge rule'));
+    await user.click(screen.getByRole('radio', { name: /Edge rule/ }));
     expect(getUiPreferences().userBubble).toBe('edge');
+    expect(screen.getByRole('radio', { name: /Edge rule/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('moves between sections from the side nav', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(makeStatus()));
+    const user = userEvent.setup();
+    render(<SettingsPage />, { route: '/settings' });
+
+    expect(screen.getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Notify me')).toBeInTheDocument();
   });
 });

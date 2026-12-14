@@ -13,6 +13,7 @@ from collections import deque
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 _lock = threading.RLock()
@@ -67,6 +68,7 @@ class Lease:
     busy: threading.Lock = field(default_factory=threading.Lock)
     viewing: threading.Lock = field(default_factory=threading.Lock)
     ended: bool = False
+    label: str = ""
     events: deque = field(default_factory=lambda: deque(maxlen=12))
 
     def snapshot(self):
@@ -78,6 +80,8 @@ class Lease:
             "steps": self.steps,
             "started": self.started,
             "active": not self.ended,
+            # The step running now, if any; finished steps are in events.
+            "current": self.label if self.state == "running" else None,
             "events": list(self.events),
         }
 
@@ -127,6 +131,48 @@ def classify(raw):
         return "failed"
 
 
+_SELECTOR = r"""\(\s*(?:f?["'])([^"']{1,80})["']"""
+
+
+def _target(code: str, method: str) -> str:
+    """The first selector or text passed to ``method``, tidied for display ('text=Save' -> 'Save')."""
+    match = re.search(r"\." + method + _SELECTOR, code)
+    if not match:
+        return ""
+    target = re.sub(r"^(?:text|css|xpath|role)=", "", match.group(1)).strip()
+    return target[:48]
+
+
+def step_label(code) -> str:
+    """A short, display-only summary of a browser step: verb plus host or selector.
+
+    Never includes what was typed (fill/type values may be credentials) or URL paths and queries.
+    """
+    if not isinstance(code, str):
+        return "step"
+    goto = re.search(r"\.goto\(\s*f?[\"']([^\"']+)[\"']", code)
+    if goto:
+        host = urlsplit(goto.group(1)).hostname
+        return f"navigate · {host}" if host else "navigate"
+    for method, verb in (("click", "click"), ("dblclick", "click"), ("hover", "hover"), ("check", "check"),
+                         ("select_option", "select")):
+        if re.search(r"\." + method + r"\(", code):
+            target = _target(code, method)
+            return f"{verb} · {target}" if target else verb
+    if re.search(r"\.(fill|type|press_sequentially|press)\(", code):
+        return "type"  # the value is never shown
+    if re.search(r"\.(wait_for|wait_for_selector|wait_for_load_state|wait_for_timeout)\(", code):
+        target = _target(code, "wait_for_selector")
+        return f"wait · {target}" if target else "wait"
+    if re.search(r"mouse\.wheel|scroll", code):
+        return "scroll"
+    if re.search(r"screenshot", code):
+        return "screenshot"
+    if re.search(r"\.(inner_text|text_content|content|evaluate|query_selector|locator|title)\(", code):
+        return "read"
+    return "step"
+
+
 def _step(lease, runtime, original, code, session, timeout_s, task_id, local):
     if not lease.busy.acquire(False):
         return json.dumps({"error": "Another browser step is running. Wait for it to finish."})
@@ -144,6 +190,7 @@ def _step(lease, runtime, original, code, session, timeout_s, task_id, local):
             return json.dumps({"error": "Browser task session limit reached."})
         lease.names[name] = runtime._backend_cache_key(task_id, name)
         lease.current = name
+        lease.label = step_label(code)
         lease.steps += 1
         lease.started = time.time()
         lease.state = "running"
@@ -167,6 +214,7 @@ def _step(lease, runtime, original, code, session, timeout_s, task_id, local):
                 {
                     "step": lease.steps,
                     "state": lease.state,
+                    "label": lease.label,
                     "ms": max(0, int((time.time() - lease.started) * 1000)),
                 }
             )

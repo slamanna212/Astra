@@ -144,7 +144,7 @@ Each one is a thin wrapper over Mantine in `frontend/src/components/ui/`. A new 
 
 ### 5.1 StepProgress: the "X of Y steps" pattern
 - Text: `8 of 11 steps` (mono numbers), then `· 2 running · 1 failed` only if non-zero.
-- Bar: green done, teal running, red failed, graphite-5 pending. Segments 4px tall, 2px gaps, radius 2. Above 24 steps, switch to continuous sections.
+- Bar: green done, teal running, red failed, graphite-5 pending. Segments 4px tall, 2px gaps, radius 2, at most 28px wide each and left-aligned, so a short turn doesn't stretch across a wide bar. Above 24 steps, switch to continuous sections.
 - Sizes:
   - **inline**: title + text + bar, inside the live turn.
   - **dock**: pinned above the composer while running, 36px tall, with a chevron that scrolls to the activity. The dock is the only running indicator on the composer.

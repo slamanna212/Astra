@@ -10,6 +10,8 @@ export type BusyTurnMode = 'queue' | 'interrupt' | 'steer';
 export type ActivityDisplayMode = 'clean' | 'standard' | 'diagnostic';
 /** Settings → Chat → "Your messages" (DESIGN.md §6.1). */
 export type UserBubbleStyle = 'neutral' | 'bot' | 'edge';
+/** Settings → Notifications: browser notifications while Astra isn't in view. */
+export type NotifyLevel = 'off' | 'needs_you' | 'all';
 
 export const ACTIVITY_MODES: ActivityDisplayMode[] = ['clean', 'standard', 'diagnostic'];
 
@@ -32,6 +34,7 @@ export interface UiPreferences {
   userBubble: UserBubbleStyle;
   /** Show the StepProgress dock above the composer while a turn runs. */
   stepDock: boolean;
+  notify: NotifyLevel;
 }
 
 import { profileStorageKey } from './profileScope';
@@ -44,6 +47,7 @@ const DEFAULTS: UiPreferences = {
   activityDisplayMode: 'standard',
   userBubble: 'neutral',
   stepDock: true,
+  notify: 'off',
 };
 let current = read();
 const listeners = new Set<() => void>();
@@ -63,6 +67,7 @@ function read(): UiPreferences {
         ? value.userBubble
         : DEFAULTS.userBubble,
       stepDock: value.stepDock !== false,
+      notify: value.notify === 'needs_you' || value.notify === 'all' ? value.notify : 'off',
     };
   } catch {
     return DEFAULTS;

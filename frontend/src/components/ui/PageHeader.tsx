@@ -35,7 +35,8 @@ export function PageHeader({
   return (
     <div ref={ref} className={classes.pageHeader} data-scrolled={scrolled || undefined}>
       <Group justify="space-between" align="flex-start" gap="md" wrap="wrap">
-        <Stack gap={2} miw={0} style={{ flex: '1 1 260px' }}>
+        {/* On phone the app header already names the page (DESIGN.md §2.2), so the title row hides. */}
+        <Stack gap={2} miw={0} style={{ flex: '1 1 260px' }} className={classes.pageTitle}>
           <Title order={2}>{title}</Title>
           {description && <Text size="sm" c="dimmed">{description}</Text>}
         </Stack>

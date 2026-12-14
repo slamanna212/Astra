@@ -41,6 +41,10 @@
 .pageHeader[data-scrolled] {
   box-shadow: 0 1px 0 var(--astra-divider);
 }
+@media (max-width: 48em) {
+  .pageHeader { padding-block: var(--mantine-spacing-sm); }
+  .pageTitle { display: none; }
+}
 
 /* ---- Section ---- */
 .sectionCount {
@@ -124,8 +128,10 @@ button.listRow:hover {
   width: 100%;
 }
 .segment {
-  flex: 1;
+  /* Segments share the width but stop at 28px, so 2 steps don't stretch across a wide dock. */
+  flex: 1 1 0;
   min-width: 2px;
+  max-width: 28px;
   border-radius: 2px;
   background: var(--seg-color);
   animation: segIn 120ms var(--astra-ease);
@@ -214,3 +220,15 @@ button.listRow:hover {
   background: var(--astra-surface);
   border-radius: var(--astra-radius);
 }
+
+/* ---- Inventory: one surface, rows split by hairlines (DESIGN.md §5) ---- */
+.inventory {
+  background: var(--astra-surface);
+  border-radius: var(--astra-radius);
+  overflow: hidden;
+}
+.inventory :global(.mantine-Accordion-item) { border-bottom: 0; }
+.inventory :global(.mantine-Accordion-item + .mantine-Accordion-item) { border-top: 1px solid var(--astra-divider); }
+.inventory :global(.mantine-Accordion-control) { padding-inline: 16px; }
+.inventory :global(.mantine-Accordion-control:hover) { background: var(--astra-surface-raised); }
+.pill { background: var(--astra-surface-raised); color: var(--astra-text-body); }

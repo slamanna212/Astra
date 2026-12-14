@@ -63,8 +63,21 @@ class Identity(BaseModel):
         return report
 
 
+class StepCounts(BaseModel):
+    done: int = 0
+    failed: int = 0
+    running: int = 0
+    total: int = 0
+
+
 class Task(BaseModel):
     identity: Identity | None = None
+    # Tool steps in this turn and the one running now (None between steps). Older stored rows
+    # lack them and validate with the defaults.
+    steps: StepCounts = StepCounts()
+    step: str | None = None
+    # The chat's title, filled in by the route from state.db; never stored.
+    title: str | None = None
     turn_id: str
     session_id: str
     operation: Operation

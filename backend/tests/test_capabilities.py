@@ -89,10 +89,14 @@ def test_worker_boundary_and_idle_refresh(tmp_path, monkeypatch):
     ctx = app.state.ctx = NS(settings=settings, chat=chat)
     client = TestClient(app)
     (tmp_path / "config.yaml").write_text(
-        "model: {default: sample, api_key: PRIVATE}\nmemory: {provider: openviking, token: PRIVATE}"
+        "model: {default: sample, api_key: PRIVATE}\nmemory: {provider: openviking, token: PRIVATE}\n"
+        "mcp_servers:\n  homelab: {description: 'Kubernetes and storage', env: {TOKEN: PRIVATE}}\n"
+        "  bare: {command: PRIVATE}\n"
     )
     monkeypatch.setattr(
-        caps.Registry, "snapshot", lambda self: {"servers": [], "tools": [], "warning": None}
+        caps.Registry,
+        "snapshot",
+        lambda self: {"servers": [{"name": "homelab"}, {"name": "bare"}], "tools": [], "warning": None},
     )
     monkeypatch.setattr(caps.Registry, "refresh", lambda self: None)
     assert client.post("/api/capabilities/refresh").status_code == 409
@@ -108,6 +112,9 @@ def test_worker_boundary_and_idle_refresh(tmp_path, monkeypatch):
     assert result.status_code == 200
     assert result.json()["context"]["model"] == "sample"
     assert result.json()["context"]["sessions"][0]["compressions"] == 2
+    assert [row["description"] for row in result.json()["servers"]] == ["Kubernetes and storage", None]
+    # No state.db in this app: usage is simply unknown, not an error.
+    assert result.json()["context"]["sessions"][0]["context_tokens"] is None
     assert "PRIVATE" not in result.text
     ctx.settings.hermes_home = tmp_path / "profiles" / "work"
     assert client.get("/api/capabilities").status_code == 404

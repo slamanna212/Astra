@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -48,6 +50,7 @@ def test_versions(api):
         assert res.status_code == 200, res.text
         assert res.json()["version"] == n
     items = c.get(URL + "?session=s1&task=t1").json()
+    assert items[0]["size"] == len("<script>2</script>") and items[0]["session_title"] is None
     assert len(items) == 2 and not c.get(URL + "?task=t2").json()
     item = URL + "/" + items[-1]["id"]
     assert c.get(item).json()["text"] == "<script>1</script>"
@@ -157,6 +160,8 @@ def test_review(api, monkeypatch):
     def review():
         diff = post("diff", **data).json()
         assert diff["files"][0]["lines"][-1]["text"] == "+real"
+        assert (diff["additions"], diff["deletions"]) == (1, 0)
+        assert 0 < diff["expires_at"] - time.time() <= 900
         return {"id": diff["id"], "sha": diff["sha"], "base_sha": diff["base_sha"]}
 
     previous = review()

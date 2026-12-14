@@ -1,0 +1,58 @@
+.step {
+  font-family: var(--astra-font-mono);
+  font-size: 12px;
+  color: var(--astra-primary-text);
+}
+
+.detail {
+  font-weight: 400;
+  color: var(--astra-text-dim);
+}
+
+.time,
+.duration {
+  font-family: var(--astra-font-mono);
+  font-size: 11.5px;
+  color: var(--astra-text-dim);
+  white-space: nowrap;
+}
+
+.duration { min-width: 48px; text-align: right; }
+
+.expand {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phoneBar,
+.phoneCount { display: none; }
+
+@media (max-width: 48em) {
+  /* Phone: the bar drops under the title, full width, with an `8/11` count at the right. */
+  .progress { display: none; }
+  .time { display: none; }
+  .phoneBar { display: block; margin: 6px 0 4px; }
+  .phoneCount {
+    display: inline;
+    font-family: var(--astra-font-mono);
+    font-size: 11.5px;
+    color: var(--astra-text);
+  }
+}
+
+.recentTitle { font-weight: 400; color: var(--astra-text-body); }
+
+.tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--astra-divider);
+  border-radius: 4px;
+  font-family: var(--astra-font-mono);
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--astra-text-dim);
+  vertical-align: 1px;
+}

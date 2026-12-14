@@ -1,5 +1,6 @@
 """Explicit, immutable text snapshots. No workspace crawling or client-supplied bytes."""
 
+import asyncio
 import hashlib
 import os
 import re
@@ -16,11 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astra import delivery_review as gh
 from astra import files
+from astra.db import session_titles
 from astra.deps import Ctx
 
 router = APIRouter(prefix="/api/deliverables", tags=["deliverables"])
 Link = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,159}$")]
 LIMIT = 256 * 1024
+REVIEW_TTL = 900  # seconds a loaded diff can be approved or sent back
 
 
 class Snapshot(BaseModel):
@@ -126,15 +129,22 @@ def capture(ctx: Ctx, data: Snapshot):
 
 
 @router.get("")
-def revisions(ctx: Ctx, session: Link | None = None, task: Link | None = None):
-    with store(ctx) as db:
-        return [
-            dict(row)
-            for row in db.execute(
-                "SELECT id,path,session,task,version,created FROM snapshots WHERE (? IS NULL OR session=?) AND (? IS NULL OR task=?) ORDER BY rowid DESC",
-                (session, session, task, task),
-            )
-        ]
+async def revisions(ctx: Ctx, session: Link | None = None, task: Link | None = None):
+    def listing():
+        with store(ctx) as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT id,path,session,task,version,created,length(CAST(text AS BLOB)) AS size FROM snapshots WHERE (? IS NULL OR session=?) AND (? IS NULL OR task=?) ORDER BY rowid DESC",
+                    (session, session, task, task),
+                )
+            ]
+
+    rows = await asyncio.to_thread(listing)
+    titles = await session_titles(ctx.db, (row["session"] for row in rows))
+    for row in rows:
+        row["session_title"] = titles.get(row["session"]) if row["session"] else None
+    return rows
 
 
 @router.get("/{item}")
@@ -196,7 +206,15 @@ def diff(ctx: Ctx, p: gh.Proposal):
             "INSERT INTO reviews(id,proposal,sha,base_sha,status) VALUES(?,?,?,?,?)",
             (key, proposal, head, base, "blocked" if blockers else "ready"),
         )
-        return {"id": key, "sha": head, "base_sha": base, "files": files, "blockers": blockers}
+        created = db.execute("SELECT created FROM reviews WHERE id=?", (key,)).fetchone()[0]
+        additions = sum(1 for f in files for line in f["lines"] if line["text"].startswith("+"))
+        deletions = sum(1 for f in files for line in f["lines"] if line["text"].startswith("-"))
+        return {
+            "id": key, "sha": head, "base_sha": base, "files": files, "blockers": blockers,
+            # The same window claim() enforces: a decision after this is refused.
+            "expires_at": created + REVIEW_TTL,
+            "additions": additions, "deletions": deletions,
+        }
 
 
 @router.get("/review/history")
@@ -211,8 +229,8 @@ def history(ctx: Ctx):
 def claim(ctx: Ctx, data: Decision, status: str, comment: str | None = None):
     with reviews(ctx) as db:
         cursor = db.execute(
-            """UPDATE reviews SET status=?,comment=? WHERE id=? AND sha=? AND base_sha=? AND (status='ready' OR (status='blocked' AND ?='changes requested')) AND created>unixepoch()-900""",
-            (status, comment, data.id, data.sha, data.base_sha, status),
+            """UPDATE reviews SET status=?,comment=? WHERE id=? AND sha=? AND base_sha=? AND (status='ready' OR (status='blocked' AND ?='changes requested')) AND created>unixepoch()-?""",
+            (status, comment, data.id, data.sha, data.base_sha, status, REVIEW_TTL),
         )
         if not cursor.rowcount:
             raise HTTPException(409, "Review expired or already decided. Reload the diff.")

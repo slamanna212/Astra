@@ -8,6 +8,7 @@ import { Fragment, Suspense, useEffect } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { apiFetch } from '../api/client';
 import { getHealth, logout } from '../api/auth';
+import { useTurnNotifications } from './useTurnNotifications';
 import { listProfiles, type ProfileSummary } from '../api/profiles';
 import { queryKeys } from '../api/queryKeys';
 import { markSignedOut } from '../auth/session';
@@ -142,6 +143,7 @@ export function AppLayout() {
   const queryClient = useQueryClient();
   const prefs = useUiPreferences();
   const phone = useMediaQuery('(max-width: 47.99em)') ?? false;
+  useTurnNotifications();
 
   useEffect(() => {
     document.documentElement.style.setProperty('--astra-chat-font-size', `${CHAT_FONT_SIZES[prefs.chatFontSize]}px`);
