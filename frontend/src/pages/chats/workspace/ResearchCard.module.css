@@ -1,3 +1,17 @@
+.finding {
+  display: block;
+  max-width: 100%;
+  background: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.finding:hover { text-decoration: underline; }
 .metrics,
 .count,
 .sites {

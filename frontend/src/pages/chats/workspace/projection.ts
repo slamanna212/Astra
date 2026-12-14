@@ -11,7 +11,18 @@ function collect(events:Event[],key:string,block:TurnBlock) {
   if (block.kind==='text' && !/^(c-|live-c-)/.test(block.key)) events.push({key,answer:block.text});
   if (block.kind!=='activity') return;
   for (const item of block.items) {
-    if (item.kind!=='tool' || !['web_search','web_extract','present_workspace','todo_list','tool_call'].includes(item.name??'')) continue;
+    if (item.kind === 'tool' && item.name === 'terminal' && item.result && !item.risk && !item.resultTruncated) {
+      const command = (item.arguments as {command?:string} | null)?.command;
+      if (typeof command !== 'string' || !/\bcapture_deliverable\.py["']?\s/.test(command)) continue;
+      try {
+        const result = JSON.parse(item.result);
+        const id = typeof result?.output === 'string' && result.output.trim().match(/^artifact id=([a-f0-9]{32}) v\d+ path=.+\.md chars=\d+$/)?.[1];
+        if (result?.exit_code === 0 && id) events.push({key,report:id});
+        else if (typeof result?.exit_code === 'number' && result.exit_code !== 0) events.push({key,report:'failed'});
+      } catch { /* No complete receipt. */ }
+      continue;
+    }
+    if (item.kind!=='tool'  || !['web_search','web_extract','present_workspace','todo_list','tool_call'].includes(item.name??'')) continue;
     const card=observe(item)?.card;
     if (card && (card.kind==='sources'||card.kind==='tracker')) events.push({key,card});
   }

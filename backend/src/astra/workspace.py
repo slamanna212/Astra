@@ -2,6 +2,8 @@
 
 import json
 
+from .workspace_validation import row_error
+
 CARD_POLICY = (
     "In Astra, use tool_describe then tool_call for present_workspace without waiting to be asked: "
     "plan for proposed steps, tracker or table for multi-item status, comparison or chart for "
@@ -66,16 +68,21 @@ def present(args, *, worker=False):
     rows = args["rows"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 60:
         return _error("Send 1-60 rows.")
-    for row in rows:
+    for index, row in enumerate(rows, 1):
         if not isinstance(row, dict) or not 1 <= len(row) <= 12:
             return _error("Each row must be an object with 1-12 columns.")
         if row.keys() != rows[0].keys():
-            return _error("Every row must have the same column names as the first row.")
+            return _error(
+                f"{args['kind']} row {index}: use the same column names as the first row: "
+                f"{', '.join(rows[0])}."
+            )
         if not all(
             isinstance(k, str) and k.strip() and len(k) <= 60 and isinstance(v, str)
             for k, v in row.items()
         ):
             return _error("Column names must be short text and every value must be a string (write numbers as text).")
+    if reason := row_error(args["kind"], rows):
+        return _error(reason)
     result = json.dumps({"astra_workspace": 1, **args}, ensure_ascii=False, separators=(",", ":"))
     if len(result) > 4000:
         return _error(f"The card is {len(result)} characters; keep it under 4000 (fewer rows or shorter values).")

@@ -54,7 +54,7 @@ export function getChatOptions(sessionId: string, signal?: AbortSignal) {
   return apiFetch<ChatOptions>(`/chat/${encodeURIComponent(sessionId)}/options`, { signal });
 }
 
-export function sendChat(sessionId: string, body: { message: string } & ChatModelSettings) {
+export function sendChat(sessionId: string, body: { message: string; resume_token?: string; reconciled?: boolean } & ChatModelSettings) {
   return apiFetch<{ running: true }>(`/chat/${encodeURIComponent(sessionId)}/send`, { method: 'POST', body });
 }
 

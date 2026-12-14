@@ -398,6 +398,8 @@ class ChildSessionsResponse(BaseModel):
 
 
 class ChatSendRequest(BaseModel):
+    resume_token: str | None = Field(default=None, min_length=1, max_length=64)
+    reconciled: bool = Field(default=False, strict=True)
     message: str = Field(min_length=1, max_length=200_000)
     model: str | None = Field(default=None, max_length=512)
     provider: str | None = Field(default=None, max_length=128)
