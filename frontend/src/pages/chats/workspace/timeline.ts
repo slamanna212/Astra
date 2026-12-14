@@ -6,15 +6,20 @@ export type Event = {key:string; user?:string; answer?:string; card?:Card};
 export type Placement = {key:string; card:Card};
 
 // Pure projection: the user message owns scope; tool updates can only change status.
-export function project(events: Event[]): Placement[] {
+export function project(events: Event[], evidence?: Map<string,Card>): Placement[] {
   const output: Placement[] = [];
   const items = new Map<string,Row>();
   let research: Card[] = [], answer = '', anchor = '';
+  const answers = new Set<string>();
   function flush() {
     if (research.length) {
       const card = mergeResearch(research, answer);
-      if (card) output.push({key:anchor,card:{...card,source:'Turn sources'}});
+      if (card) {
+        output.push({key:anchor,card});
+        for (const key of answers) evidence?.set(key,card);
+      }
     }
+    answers.clear();
     research = []; answer = ''; anchor = '';
   }
   for (const {key,user,card,answer:text} of events) {
@@ -26,7 +31,7 @@ export function project(events: Event[]): Placement[] {
         for (const row of scope.rows) items.set(row.ItemId!,row);
       }
     }
-    if (text) answer += text + '\n';
+    if (text) { answers.add(key); answer += text + '\n'; }
     if (card?.kind === 'sources') { anchor ||= key; research.push(card); }
     if (card?.kind === 'tracker') {
       let matched = false;

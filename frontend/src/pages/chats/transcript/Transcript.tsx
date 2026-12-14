@@ -1,3 +1,9 @@
+import { CitationScope } from '../../../components/citationScope';
+import { Reference } from '../workspace/reference';
+import type { Card } from '../workspace/cards';
+import { EvidenceDrawer } from '../workspace/ResearchCard';
+import { sourceUrl } from '../workspace/research';
+import { useContext } from 'react';
 import { MeasuredCard } from '../workspace/Workspace';
 import { ProjectionScope, historyEvents, projections } from '../workspace/projection';
 import { Alert, Center, Loader, UnstyledButton } from '@mantine/core';
@@ -163,7 +169,14 @@ export const Transcript = memo(function Transcript({
   useEffect(() => () => onLeadingChange?.(null), [onLeadingChange]);
 
   const history = useMemo(()=>historyEvents(entries),[entries]);
-  const projected = useMemo(()=>projections(history,liveVisible?liveTurn:null,liveLeading),[history,liveVisible,liveTurn,liveLeading]);
+  const append = useContext(Reference);
+  const [focus,setFocus] = useState<{session:string;key:string;url:string}|null>(null);
+  const {projected,evidence} = useMemo(()=>{
+    const evidence=new Map<string,Card>();
+    const projected=projections(history,liveVisible?liveTurn:null,liveLeading,evidence);
+    return {projected,evidence};
+  },[history,liveVisible,liveTurn,liveLeading]);
+  const focused=focus?.session===sessionId && focus ? evidence.get(focus.key) : null;
   const rows = useMemo<Row[]>(() => {
     const list = continuation.rows.slice();
     for (const exchange of skillCommands) {
@@ -422,6 +435,7 @@ export const Transcript = memo(function Transcript({
         {virtualizer.getVirtualItems().map((item) => {
           const row = rows[item.index];
           if (!row) return null;
+          const sources=evidence.get(row.key);
           return (
             <div
               key={item.key}
@@ -439,6 +453,13 @@ export const Transcript = memo(function Transcript({
               data-user={row.kind === 'entry' && row.entry.kind === 'message' && row.entry.message.role === 'user' ? true : undefined}
             >
               <div className={classes.rowInner}>
+                <CitationScope.Provider value={sources && append ? href=>{
+                  const url=sourceUrl(href);
+                  if(!url) return;
+                  const target=url.href.split('#')[0];
+                  const match=sources.rows.find(r=>r.Citation && sourceUrl(r.url)?.href.split('#')[0]===target);
+                  if(match?.Citation) return {label:match.Citation,open:()=>setFocus({session:sessionId,key:row.key,url:sourceUrl(match.url)!.href})};
+                }:null}>
                 {(row.kind === 'loader-top' || row.kind === 'loader-bottom') && (
                   <div className={classes.centerLoader}>
                     <Loader size="xs" />
@@ -482,14 +503,16 @@ export const Transcript = memo(function Transcript({
                     onRetry={onRetryLiveTurn}
                   />
                 )}
+                </CitationScope.Provider>
                 {projected.get(row.key)?.map((card,i)=>(
-                  <MeasuredCard key={`${card.kind}-${i}`} id={`${sessionId}:${row.key}:${card.kind}:${i}`} card={card} />
+                  <MeasuredCard running={row.kind==='live' && running} key={`${card.kind}-${i}`} id={`${sessionId}:${row.key}:${card.kind}:${i}`} card={card} />
                 ))}
               </div>
             </div>
           );
         })}
       </div>
+      {focused && focus && append && <EvidenceDrawer card={focused} active={focus.url} onReference={append} close={()=>setFocus(null)}/>}
       </ProjectionScope.Provider>
       {!nearBottom && (
         <div className={classes.jumpDock}>

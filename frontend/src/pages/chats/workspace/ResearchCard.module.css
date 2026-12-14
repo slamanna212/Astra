@@ -1,0 +1,70 @@
+.metrics,
+.count,
+.sites {
+  font: 12px var(--astra-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 10px;
+  line-height: 1.6;
+}
+.metrics > div {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.metrics small {
+  color: var(--astra-danger);
+}
+.sites {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 5px;
+  white-space: nowrap;
+}
+.count,
+.sites,
+.metrics span {
+  color: var(--astra-text-dim);
+}
+.sites span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--astra-surface-raised);
+  box-shadow: 0 0 0 2px var(--astra-surface-footer);
+  margin-left: -5px;
+  color: var(--astra-text);
+}
+.sites span:last-child {
+  margin-right: 8px;
+}
+.controls,
+.compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 8px;
+}
+.compare {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.compare > div {
+  padding: 10px;
+  background: var(--astra-surface-raised);
+  border-radius: 8px;
+}
+.compare blockquote {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}

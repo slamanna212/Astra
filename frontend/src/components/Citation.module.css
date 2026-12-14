@@ -1,0 +1,2 @@
+.chip {display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;margin-inline:2px;border:none;border-radius:5px;background:var(--astra-surface-raised);color:var(--astra-primary-text);font:11px var(--astra-font-mono);cursor:pointer;vertical-align:middle}
+.chip:hover,.chip:focus-visible {background:var(--astra-primary);color:var(--astra-bg)}
