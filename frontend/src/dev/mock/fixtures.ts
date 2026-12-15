@@ -40,7 +40,7 @@ export const BOTS: ProfileDetail[] = [
 const session = (id: string, title: string, ago: number, extra: Partial<SessionDetail> = {}): SessionDetail => ({
   id, title, display_name: null, source: 'webui', model: 'gpt-5.2', started_at: NOW - ago - HOUR, last_activity_at: NOW - ago,
   ended_at: null, message_count: 12, tool_call_count: 8, input_tokens: 182_000, output_tokens: 9_400, estimated_cost_usd: 0.42,
-  pinned: false, archived: false, hidden: false, parent_session_id: null, last_activity_description: null, child_count: 0,
+  pinned: false, archived: false, hidden: false, parent_session_id: null, last_activity_description: null,
   context_length: 272_000, last_prompt_tokens: 61_000, context_tokens: 61_000, context_tokens_estimated: false, ...extra,
 });
 
@@ -50,7 +50,7 @@ export const SESSIONS: SessionDetail[] = [
   session('rich-cards', 'Cluster review and decisions', 25 * MIN, { message_count: 9, tool_call_count: 6 }),
   session('research', 'Longhorn replica rebuild research', 2 * HOUR, { pinned: true }),
   session('many-steps', 'Why did grafana keep restarting?', 3 * HOUR, { tool_call_count: 14 }),
-  session('subagents', 'Parallel security audit', 5 * HOUR, { child_count: 2 }),
+  session('subagents', 'Parallel security audit', 5 * HOUR),
   session('daily-brief', 'Daily brief', 9 * HOUR, { source: 'cron', model: 'gpt-5.2-mini' }),
   session('orbit-triage', 'Orbit ticket triage', 1 * DAY + 2 * HOUR, { source: 'discord' }),
   session('cli-tests', 'Refactor auth module', 2 * DAY, { source: 'cli' }),

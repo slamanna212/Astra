@@ -1,10 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChildSession, SessionDetail, SessionSummary } from '../../api/types';
+import type { SessionSummary } from '../../api/types';
 import { jsonResponse, render } from '../../test/render';
 import { formatGroupDate } from '../../lib/format';
-import { SESSION_CHILD_ROW_HEIGHT, SESSION_GROUP_HEADER_HEIGHT, SESSION_ROW_HEIGHT, SessionList } from './SessionList';
+import { SESSION_GROUP_HEADER_HEIGHT, SESSION_ROW_HEIGHT, SessionList } from './SessionList';
 
 /** Path (no query string) a mocked fetch call was made against, e.g. "/api/profiles/default/sessions/child-a". */
 function pathOf(input: Parameters<typeof fetch>[0]): string {
@@ -32,31 +32,7 @@ function makeSession(i: number, overrides: Partial<SessionSummary> = {}): Sessio
     hidden: false,
     parent_session_id: null,
     last_activity_description: null,
-    child_count: 0,
     ...overrides,
-  };
-}
-
-function makeChildSession(id: string, startedAt: number, messageCount = 3): ChildSession {
-  return {
-    id,
-    title: `Sub-agent ${id}`,
-    display_name: null,
-    started_at: startedAt,
-    source: 'subagent',
-    message_count: messageCount,
-  };
-}
-
-/** A SessionDetail for a sub-agent child, as returned by GET /sessions/{childId} when the
- * sidebar resolves which parent group to expand for a selected child not in the top-level list. */
-function makeChildSessionDetail(id: string, parentSessionId: string): SessionDetail {
-  return {
-    ...makeSession(0, { id, source: 'subagent', child_count: 0, parent_session_id: parentSessionId }),
-    context_length: null,
-    last_prompt_tokens: null,
-    context_tokens: 0,
-    context_tokens_estimated: true,
   };
 }
 
@@ -218,49 +194,49 @@ describe('SessionList', () => {
     expect(await screen.findByText('No sessions.')).toBeInTheDocument();
   });
 
-  describe('sub-agent children', () => {
-    const parent = makeSession(0, { child_count: 2 });
-    const children = [makeChildSession('child-a', Date.now() / 1000 - 10), makeChildSession('child-b', Date.now() / 1000 - 5)];
+  describe('sub-agent sessions', () => {
+    const parent = makeSession(0, { source: 'webui' });
 
     function mockFetch() {
       fetchMock.mockImplementation(async (input) => {
         const path = pathOf(input);
         if (path === '/api/profiles/default/sessions/count') return jsonResponse({ count: 0 });
-        if (path === '/api/profiles/default/sessions/s-0/children') return jsonResponse({ items: children });
-        if (path === '/api/profiles/default/sessions/child-a') return jsonResponse(makeChildSessionDetail('child-a', 's-0'));
         if (path === '/api/profiles/default/sessions') return jsonResponse({ items: [parent], next_cursor: null });
+        if (path === '/api/profiles/default/chat/active') return jsonResponse({ turns: [] });
         throw new Error(`unexpected fetch: ${path}`);
       });
     }
 
-    it('shows a count badge and keeps children collapsed by default', async () => {
-      mockFetch();
-      render(<SessionList />, { route: '/chats' });
+    const childFetches = () =>
+      fetchMock.mock.calls.filter((c) => {
+        const path = pathOf(c[0]);
+        return path.endsWith('/children') || path.endsWith('/child-a');
+      });
 
-      expect(await screen.findAllByTestId('session-row')).toHaveLength(1);
-      expect(screen.getByText('2')).toBeInTheDocument();
-      expect(screen.queryAllByTestId('session-child-row')).toHaveLength(0);
-      expect(fetchMock.mock.calls.some((c) => pathOf(c[0]).endsWith('/children'))).toBe(false);
-    });
-
-    it('expands children when the parent session is selected', async () => {
+    it('lists the parent as a plain row with no nested children or count badge', async () => {
       mockFetch();
       render(<SessionList selectedId="s-0" />, { route: '/chats/s-0' });
 
-      const childRows = await screen.findAllByTestId('session-child-row');
-      expect(childRows).toHaveLength(2);
-      expect(childRows[0]).toHaveAttribute('href', '/chats/child-a');
-      expect(childRows[0]).toHaveStyle({ height: `${SESSION_CHILD_ROW_HEIGHT}px` });
-      expect(screen.getByText('Sub-agent child-a')).toBeInTheDocument();
+      const rows = await screen.findAllByTestId('session-row');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveAttribute('aria-current', 'page');
+      expect(rows[0]).toHaveStyle({ height: `${SESSION_ROW_HEIGHT}px` });
+      // Only the pinned header, the row, and nothing nested beneath it.
+      expect(screen.getAllByRole('listitem')).toHaveLength(2);
+      expect(screen.queryByText('Sub-agent child-a')).not.toBeInTheDocument();
+      expect(screen.queryByTitle(/sub-agent/i)).not.toBeInTheDocument();
+      expect(childFetches()).toHaveLength(0);
     });
 
-    it('expands the group when a sub-agent child itself is selected', async () => {
+    it('renders normally with a sub-agent chat open that is not in the list', async () => {
       mockFetch();
       render(<SessionList selectedId="child-a" />, { route: '/chats/child-a' });
 
-      const childRows = await screen.findAllByTestId('session-child-row');
-      expect(childRows).toHaveLength(2);
-      expect(childRows[0]).toHaveAttribute('aria-current', 'page');
+      const rows = await screen.findAllByTestId('session-row');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).not.toHaveAttribute('aria-current');
+      expect(screen.queryByText('Sub-agent child-a')).not.toBeInTheDocument();
+      expect(childFetches()).toHaveLength(0);
     });
   });
 
@@ -313,9 +289,10 @@ describe('SessionList', () => {
       expect(screen.getByRole('radio', { name: 'Chats' })).toHaveAttribute('aria-checked', 'true');
       expect(listUrls()[0]!.searchParams.getAll('source')).toEqual(['webui', 'cli', 'tui', 'discord']);
 
-      expect(await screen.findByText('6 hidden by type')).toBeInTheDocument();
+      // Sub-agents are not "hidden by type": no preset lists them.
+      expect(await screen.findByText('4 hidden by type')).toBeInTheDocument();
       const hidden = countUrls().find((u) => u.searchParams.get('status') === 'active');
-      expect(hidden!.searchParams.getAll('source')).toEqual(['subagent', 'cron', 'oneshot']);
+      expect(hidden!.searchParams.getAll('source')).toEqual(['cron', 'oneshot']);
     });
 
     it('switches presets; All sends no source filter and hides nothing', async () => {
@@ -329,7 +306,31 @@ describe('SessionList', () => {
       await user.click(screen.getByRole('radio', { name: 'All' }));
       await waitFor(() => expect(listUrls().at(-1)!.searchParams.has('source')).toBe(false));
       expect(screen.queryByText(/hidden by type/)).not.toBeInTheDocument();
-      expect(JSON.parse(localStorage.getItem('astra.profile.default:sessionList.sources')!)).toHaveLength(7);
+      // All covers every type except sub-agents.
+      expect(JSON.parse(localStorage.getItem('astra.profile.default:sessionList.sources')!)).toEqual(
+        ['webui', 'cli', 'tui', 'discord', 'cron', 'oneshot'],
+      );
+    });
+
+    it('lists sub-agents (flat) only when the type is picked in the custom filter', async () => {
+      localStorage.setItem('astra.profile.default:sessionList.sources', JSON.stringify(['subagent']));
+      render(<SessionList />, { route: '/chats' });
+
+      await screen.findAllByTestId('session-row');
+      expect(screen.getAllByRole('radio').every((r) => r.getAttribute('aria-checked') === 'false')).toBe(true);
+      expect(listUrls()[0]!.searchParams.getAll('source')).toEqual(['subagent']);
+    });
+
+    it('maps an old all-types selection (with subagent) back to the All preset', async () => {
+      localStorage.setItem(
+        'astra.profile.default:sessionList.sources',
+        JSON.stringify(['webui', 'cli', 'tui', 'discord', 'subagent', 'cron', 'oneshot']),
+      );
+      render(<SessionList />, { route: '/chats' });
+
+      await screen.findAllByTestId('session-row');
+      expect(screen.getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
+      expect(listUrls()[0]!.searchParams.has('source')).toBe(false);
     });
 
     it('custom menu toggles a type, clears the preset and marks the funnel active', async () => {

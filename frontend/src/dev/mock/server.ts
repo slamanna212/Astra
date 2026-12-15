@@ -33,7 +33,8 @@ function sessionsList(query: URLSearchParams): SessionDetail[] {
   const status = query.get('status') ?? 'active';
   const sources = query.getAll('source').flatMap((value) => value.split(','));
   return SESSIONS
-    .filter((s) => s.parent_session_id === null)
+    // Like the backend: delegates are left out unless the subagent type is explicitly selected (then flat).
+    .filter((s) => s.parent_session_id === null || sources.includes('subagent'))
     .filter((s) => (status === 'archived' ? s.archived : status === 'all' ? true : !s.archived && !s.hidden))
     .filter((s) => !sources.length || sources.includes(s.source))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.last_activity_at ?? 0) - (a.last_activity_at ?? 0));
@@ -233,7 +234,7 @@ export function handle(req: MockRequest): MockResponse {
     case 'sessions': {
       if (!id) {
         if (method === 'POST') {
-          const created: SessionDetail = { ...SESSIONS[0]!, id: `new-${Date.now()}`, title: null, started_at: Date.now() / 1000, last_activity_at: Date.now() / 1000, message_count: 0, tool_call_count: 0, pinned: false, child_count: 0, last_activity_description: null };
+          const created: SessionDetail = { ...SESSIONS[0]!, id: `new-${Date.now()}`, title: null, started_at: Date.now() / 1000, last_activity_at: Date.now() / 1000, message_count: 0, tool_call_count: 0, pinned: false, last_activity_description: null };
           SESSIONS.unshift(created);
           MESSAGES[created.id] = [];
           return ok(created);

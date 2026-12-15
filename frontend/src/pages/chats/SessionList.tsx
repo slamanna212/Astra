@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Center, Group, Loader, Menu, Stack, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Center, Group, Loader, Menu, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   IconArchive,
@@ -16,12 +16,11 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { getChildSessions } from '../../api/messages';
 import { queryKeys } from '../../api/queryKeys';
 import { useEnteringSession } from '../../layout/useNewChat';
-import { countArchivedSessions, countSessions, deleteSession, getSession, listSessions, SESSION_PAGE_SIZE, updateSession } from '../../api/sessions';
-import type { ChildSession, SessionStatus, SessionSummary } from '../../api/types';
-import { KNOWN_SOURCES, presetFor, sourceColor } from '../../lib/sources';
+import { countArchivedSessions, countSessions, deleteSession, listSessions, SESSION_PAGE_SIZE, updateSession } from '../../api/sessions';
+import type { SessionStatus, SessionSummary } from '../../api/types';
+import { LISTED_SOURCES, presetFor, sourceColor } from '../../lib/sources';
 import { useNow } from '../../hooks/useNow';
 import { formatCompactAge, formatCount, formatDateTime, formatGroupDate, sessionTitle } from '../../lib/format';
 import { STATUS } from '../../lib/status';
@@ -31,8 +30,6 @@ import { countRunStates, type RunState, useActiveTurns } from './useActiveTurns'
 import { useSourceSelection } from './useSourceSelection';
 
 export const SESSION_ROW_HEIGHT = 44;
-/** Nested sub-agent row: title only, no age/type dot. */
-export const SESSION_CHILD_ROW_HEIGHT = 30;
 /** Date/"Pinned" section header row. */
 export const SESSION_GROUP_HEADER_HEIGHT = 28;
 /** Start fetching the next page when the last rendered row is within this many rows of the end. */
@@ -201,11 +198,6 @@ const SessionRow = memo(function SessionRow({
       >
         {sessionTitle(session)}
       </Text>
-      {session.child_count > 0 && (
-        <Badge size="xs" variant="light" color="graphite" title={`${session.child_count} sub-agent session(s)`}>
-          {session.child_count}
-        </Badge>
-      )}
       {showStatus && (
         <span className={classes.statusIcons}>
           {session.archived && (
@@ -232,29 +224,9 @@ const SessionRow = memo(function SessionRow({
   );
 });
 
-const SessionChildRow = memo(function SessionChildRow({ session, active }: { session: ChildSession; active: boolean }) {
-  return (
-    <UnstyledButton
-      component={Link}
-      to={`/chats/${encodeURIComponent(session.id)}`}
-      className={classes.childRow}
-      style={{ height: SESSION_CHILD_ROW_HEIGHT }}
-      data-active={active || undefined}
-      aria-current={active ? 'page' : undefined}
-      data-testid="session-child-row"
-    >
-      <Text size="sm" truncate="end" className={classes.childTitle}>
-        {sessionTitle(session)}
-      </Text>
-    </UnstyledButton>
-  );
-});
-
 type Row =
   | { kind: 'group-header'; label: string; topIndex: number }
-  | { kind: 'parent'; session: SessionSummary; topIndex: number }
-  | { kind: 'child'; session: ChildSession; parentId: string; topIndex: number }
-  | { kind: 'child-loading'; parentId: string; topIndex: number }
+  | { kind: 'session'; session: SessionSummary; topIndex: number }
   | { kind: 'loader'; topIndex: number };
 
 function rowKey(row: Row | undefined, index: number): string {
@@ -262,12 +234,8 @@ function rowKey(row: Row | undefined, index: number): string {
   switch (row.kind) {
     case 'group-header':
       return `group-${row.label}`;
-    case 'parent':
+    case 'session':
       return row.session.id;
-    case 'child':
-      return `child-${row.session.id}`;
-    case 'child-loading':
-      return `child-loading-${row.parentId}`;
     case 'loader':
       return `loader-${index}`;
   }
@@ -289,9 +257,10 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
   // An empty inclusion list would read as "no filter" server-side; nothing selected means nothing to fetch.
   const noTypes = filters.source !== null && filters.source.length === 0;
 
-  // Known types left out of the selection; their sessions are counted in the "N hidden by type" link.
+  // Listable types left out of the selection; their sessions are counted in the "N hidden by type"
+  // link. Sub-agents are never listed by a preset, so they don't count as hidden by the filter.
   const hiddenSources = useMemo(
-    () => (preset === 'all' ? [] : KNOWN_SOURCES.filter((s) => !sources.includes(s))),
+    () => (preset === 'all' ? [] : LISTED_SOURCES.filter((s) => !sources.includes(s))),
     [preset, sources],
   );
   const hiddenCountQuery = useQuery({
@@ -328,64 +297,12 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
   const runCounts = useMemo(() => countRunStates(runStates), [runStates]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
-  // Sub-agent groups are collapsed by default (the badge on the parent row shows the count) and
-  // expand only for the group containing the currently selected session — its parent if a
-  // sub-agent child is open, or itself if the parent is open. At most one group is ever fetched.
-  const selfAsParent = useMemo(
-    () => (selectedId ? sessions.find((s) => s.id === selectedId) : undefined),
-    [sessions, selectedId],
-  );
-  // Not found among the loaded top-level sessions: selectedId may be a sub-agent child, which is
-  // excluded from that list, so resolve its parent via the session detail endpoint. Shares its
-  // query key/cache with SessionPane's own session-detail fetch, so this is usually free.
-  const needsParentLookup = Boolean(selectedId) && !selfAsParent;
-  const selectedDetailQuery = useQuery({
-    queryKey: queryKeys.sessions.detail(selectedId ?? ''),
-    queryFn: ({ signal }) => getSession(selectedId!, signal),
-    enabled: needsParentLookup,
-    staleTime: 60_000,
-  });
-  // Sticky rather than a plain derived memo: when selectedId switches to a different sub-agent
-  // child, selectedDetailQuery's key changes and its `data` goes briefly undefined while it
-  // refetches. Deriving activeParentId straight from that would collapse the group and re-expand
-  // it once the lookup resolves (a visible flash). Instead we only update it once we have a
-  // definitive answer, so the currently expanded group stays put while switching between siblings.
-  const [activeParentId, setActiveParentId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!selectedId) {
-      setActiveParentId(null);
-      return;
-    }
-    if (selfAsParent) {
-      setActiveParentId(selfAsParent.child_count > 0 ? selfAsParent.id : null);
-      return;
-    }
-    if (!selectedDetailQuery.isFetching && selectedDetailQuery.data) {
-      setActiveParentId(selectedDetailQuery.data.parent_session_id ?? null);
-    }
-  }, [selectedId, selfAsParent, selectedDetailQuery.isFetching, selectedDetailQuery.data]);
-
-  const activeChildrenQuery = useQuery({
-    queryKey: queryKeys.messages.children(activeParentId ?? ''),
-    queryFn: ({ signal }) => getChildSessions(activeParentId!, signal),
-    enabled: Boolean(activeParentId),
-    staleTime: 60_000,
-  });
-
+  // Sub-agent sessions are never listed here (the backend leaves delegates out unless the
+  // "subagent" type is explicitly selected, then lists them flat). They stay reachable from
+  // the parent transcript's sub-agent card. With one open, nothing in the list is marked
+  // active; its header links back to the parent.
   const rows = useMemo(() => {
     const out: Row[] = [];
-    const pushSession = (session: SessionSummary, topIndex: number) => {
-      out.push({ kind: 'parent', session, topIndex });
-      if (session.child_count > 0 && session.id === activeParentId) {
-        if (activeChildrenQuery.isLoading) {
-          out.push({ kind: 'child-loading', parentId: session.id, topIndex });
-        } else {
-          (activeChildrenQuery.data?.items ?? []).forEach((child) => {
-            out.push({ kind: 'child', session: child, parentId: session.id, topIndex });
-          });
-        }
-      }
-    };
 
     // Pinned sessions always sort first (regardless of activity date) — group them under
     // their own header instead of folding them into the date buckets below, where they'd
@@ -406,11 +323,11 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
           lastDateLabel = label;
         }
       }
-      pushSession(session, topIndex);
+      out.push({ kind: 'session', session, topIndex });
     });
     if (hasNextPage) out.push({ kind: 'loader', topIndex: sessions.length });
     return out;
-  }, [sessions, activeParentId, activeChildrenQuery.isLoading, activeChildrenQuery.data, hasNextPage, now]);
+  }, [sessions, hasNextPage, now]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -419,12 +336,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => {
-      const kind = rows[index]?.kind;
-      if (kind === 'child') return SESSION_CHILD_ROW_HEIGHT;
-      if (kind === 'group-header') return SESSION_GROUP_HEADER_HEIGHT;
-      return SESSION_ROW_HEIGHT;
-    },
+    estimateSize: (index) => (rows[index]?.kind === 'group-header' ? SESSION_GROUP_HEADER_HEIGHT : SESSION_ROW_HEIGHT),
     overscan: 8,
     getItemKey: (index) => rowKey(rows[index], index),
   });
@@ -551,7 +463,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
                 >
                   {!row ? null : row.kind === 'group-header' ? (
                     <div className={classes.groupHeader}>{row.label}</div>
-                  ) : row.kind === 'parent' ? (
+                  ) : row.kind === 'session' ? (
                     <SessionRow
                       session={row.session}
                       active={row.session.id === selectedId}
@@ -559,12 +471,6 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
                       runState={runStates.get(row.session.id)}
                       entering={row.session.id === enteringId}
                     />
-                  ) : row.kind === 'child' ? (
-                    <SessionChildRow session={row.session} active={row.session.id === selectedId} />
-                  ) : row.kind === 'child-loading' ? (
-                    <div className={classes.childIndent} style={{ height: SESSION_CHILD_ROW_HEIGHT }}>
-                      <Loader size={12} aria-label="Loading sub-agents" />
-                    </div>
                   ) : query.isFetchNextPageError ? (
                     <Center h="100%">
                       <Button size="xs" variant="subtle" onClick={() => void fetchNextPage()}>

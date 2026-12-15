@@ -238,54 +238,6 @@
   }
 }
 
-.childIndent {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  /* Group inset (24px) + the sub-row's own padding (8px), matching the design spec's
-     wrapper-plus-row math so sub titles land under the parent title, not left of it. */
-  padding: 0 22px 0 32px;
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 24px;
-    width: 1px;
-    background: var(--astra-divider);
-  }
-}
-
-.childRow {
-  composes: childIndent;
-  color: inherit;
-  text-decoration: none;
-  transition: background-color var(--astra-transition);
-
-  @mixin hover {
-    background-color: var(--astra-hover);
-    text-decoration: none;
-  }
-
-  &[data-active] {
-    background: var(--astra-selected);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--astra-primary);
-    outline-offset: -2px;
-  }
-}
-
-.childTitle {
-  flex: 1;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--astra-text-dim);
-}
-
 .groupHeader {
   composes: astraLabel from global;
   height: 100%;
