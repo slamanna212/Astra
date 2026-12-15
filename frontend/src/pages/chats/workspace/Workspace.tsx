@@ -44,7 +44,7 @@ import classes from './RichCard.module.css';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { record } from './measure';
 import { observe } from './observations';
-import type { ActivityBlock } from '../../../lib/turnBlocks';
+import type { ActivityBlock, TurnBlock } from '../../../lib/turnBlocks';
 import { csv, type Card, type Row } from './cards';
 import { implementationDraft } from './selection';
 import { Visual } from './Visual';
@@ -322,6 +322,14 @@ export function MeasuredCard({card,id,running}:{card:Card;id:string;running?:boo
   </div>;
 }
 
+/**
+ * Cards that ask the reader to choose what happens next. They render after the turn's final text
+ * (TurnChoices), never where the tool call happened, so the reader finishes the answer first.
+ */
+function trailsTurn(card: Card | null): boolean {
+  return card?.kind === 'decision';
+}
+
 export function WorkspaceResults({ block }: { block: ActivityBlock }) {
   const session = useContext(ProjectionScope);
   const observations = useMemo(()=>block.items.flatMap(item=>{
@@ -336,7 +344,17 @@ export function WorkspaceResults({ block }: { block: ActivityBlock }) {
     }
   },[observations,session]);
   return <>{observations.map(({key,card})=>{
-    if (!card || (session && ['sources','tracker'].includes(card.kind))) return null;
+    if (!card || trailsTurn(card) || (session && ['sources','tracker'].includes(card.kind))) return null;
     return <MeasuredCard key={key} id={`${session}:${key}`} card={card}/>;
   })}</>;
+}
+
+/** The turn's next-step cards (see trailsTurn), placed by the caller after the turn's last block. */
+export function TurnChoices({ blocks }: { blocks: readonly TurnBlock[] }) {
+  const session = useContext(ProjectionScope);
+  const cards = useMemo(()=>blocks.flatMap(block=>block.kind!=='activity' ? [] : block.items.flatMap(item=>{
+    const result=item.kind==='tool' && observe(item);
+    return result && trailsTurn(result.card) ? [{key:result.key,card:result.card!}] : [];
+  })),[blocks]);
+  return <>{cards.map(({key,card})=><MeasuredCard key={key} id={`${session}:${key}`} card={card}/>)}</>;
 }

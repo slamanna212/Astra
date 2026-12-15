@@ -137,7 +137,7 @@ export const MESSAGES: Record<string, Message[]> = {
       { severity: 'critical', alertname: 'KubePodCrashLooping', summary: 'monitoring/grafana-7d9 restarted 7 times in 1h' },
       { severity: 'warning', alertname: 'NodeMemoryHigh', summary: 'node-2 at 91% memory' },
     ])],
-  ], 'Grafana is crash-looping on memory, and Prometheus is degraded behind it. Two decisions above before I touch anything.',
+  ], 'Grafana is crash-looping on memory, and Prometheus is degraded behind it. Two decisions below before I touch anything.',
   'Give me a status of the cluster and what you would do about it'),
   research: toolTurn('research', 'Searching public docs and issues.', [
     ['web_search', { query: 'longhorn replica rebuild after node reboot' }, {

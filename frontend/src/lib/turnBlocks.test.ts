@@ -94,6 +94,14 @@ describe('buildTranscriptEntries', () => {
     expect(block.kind === 'block' && (block.block as ActivityBlock).items[0]?.kind).toBe('tool');
   });
 
+  it('hands the whole turn\'s activity to its last block only, for cards that follow the answer', () => {
+    const blocks = entries(agentic).filter((entry) => entry.kind === 'block');
+    expect(blocks.slice(0, -1).every((entry) => entry.turnActivity === undefined)).toBe(true);
+    const activity = blocks.filter((entry) => entry.block.kind === 'activity').map((entry) => entry.block);
+    expect(blocks.at(-1)?.turnActivity).toEqual(activity);
+    expect(blocks.at(-1)?.turnActivity?.[0]).toBe(activity[0]);
+  });
+
   it('ends a turn at notices', () => {
     const result = entries([
       message(1, { content: 'before' }),

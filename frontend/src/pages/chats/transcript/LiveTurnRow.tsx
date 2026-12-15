@@ -4,6 +4,7 @@ import { StepProgress } from '../../../components/ui/StepProgress';
 import { useMemo, useState, type ReactNode } from 'react';
 import { blockStepCounts, deriveLiveStatus, type LiveTurn } from '../../../lib/liveTurn';
 import { buildLiveBlocks, type ActivityBlock, type TurnBlock } from '../../../lib/turnBlocks';
+import { TurnChoices } from '../workspace/Workspace';
 import { AssistantFrame, BlockView, type BlockContext } from './AssistantBlockRow';
 import { LiveStatusLine } from './LiveBits';
 import classes from './Transcript.module.css';
@@ -29,6 +30,7 @@ export function LiveTurnRow({
   context,
   avatar = true,
   leading = null,
+  savedActivity = null,
   prompts,
   onRetry,
 }: {
@@ -38,12 +40,19 @@ export function LiveTurnRow({
   avatar?: boolean;
   /** The saved turn's trailing activity group, when the live steps extend it. */
   leading?: ActivityBlock | null;
+  /** Every activity group of the saved turn this one continues, for its next-step choices. */
+  savedActivity?: ActivityBlock[] | null;
   /** Questions or approvals Hermes is waiting on, answered in place. */
   prompts?: ReactNode;
   onRetry?: () => void;
 }) {
   const liveBlocks = useMemo(() => buildLiveBlocks(turn), [turn]);
   const blocks = useMemo(() => mergeLeading(liveBlocks, leading), [liveBlocks, leading]);
+  // Next-step choices sit after the turn's final text, saved part included (leading is in blocks).
+  const choiceBlocks = useMemo(
+    () => [...(savedActivity ?? []).filter((block) => block !== leading), ...blocks],
+    [savedActivity, leading, blocks],
+  );
   const status = prompts && turn.state === 'running'
     ? { label: 'Waiting for your answer', tone: 'active' as const }
     : deriveLiveStatus(turn, liveBlocks);
@@ -71,6 +80,7 @@ export function LiveTurnRow({
               streaming={active && index === lastIndex && block.kind === 'text'}
             />
           ))}
+          <TurnChoices blocks={choiceBlocks} />
           {turn.state === 'failed' && blocks.length === 0 && (
             <Text size="sm" c="dimmed">Response could not be completed.</Text>
           )}
