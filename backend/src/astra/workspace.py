@@ -9,7 +9,11 @@ CARD_POLICY = (
     "plan for proposed steps, tracker or table for multi-item status, comparison or chart for "
     "measured numbers only (never invent scores). Keep simple answers in prose. Don't repeat rows in Markdown. "
     "For submitted selections, call present_workspace (kind=tracker) to update progress with "
-    "Item, Status, ItemId copied exactly from user-selected rows. Display only; never infer release authority."
+    "Item, Status, ItemId copied exactly from user-selected rows. Display only; never infer release authority. "
+    "Follow the user's repository delivery preferences for typed requests, selections and handoffs alike. "
+    "When a PR is expected, local code is not completion: verify the PR on GitHub, record its URL "
+    "(PR) and full head SHA (SHA) on the relevant tracker rows, load the matching Astra Review diff "
+    "and show a review card. Report blockers explicitly. Never infer merge or deployment from PR creation."
 )
 
 # Every kind and the columns its card reads. The frontend keeps the same list in

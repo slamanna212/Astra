@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { taskPath, useConnected, type ConnectedTask } from '../../api/connected';
 import { ListGroup, ListRow, Notice, Section, StatusIcon, StepProgress } from '../../components/ui';
 import { formatRelativeTime } from '../../lib/format';
-import { itemCounts, itemStatus, kindLabel, taskStatus } from '../chats/workspace/taskStatus';
+import { attentionReason, itemCounts, itemStatus, kindLabel, taskStatus } from '../chats/workspace/taskStatus';
 
 const chevron = <IconChevronRight size={16} color="var(--astra-text-dim)" aria-hidden />;
 
@@ -40,15 +40,15 @@ export function ConnectedInbox({ part }: { part?: 'attention' | 'projects' }) {
     if (!session) continue;
     projects.set(task.project, [...(projects.get(task.project) ?? []), task]);
     if (task.status === 'done') continue;
-    const flagged = task.items.filter(item => item.Status === 'blocked' || item.Blockers || item.Attention);
+    const flagged = task.items.filter(attentionReason);
     for (const item of flagged) {
       const state = itemStatus(item);
       attention.push(
         <ListRow key={`${task.id}:${item.ItemId}`} icon={<StatusIcon status="waiting" label={state.label} />} title={item.Item}
-          meta={`${item.Attention || 'Blocked'} · ${task.title}`} trailing={chevron} to={taskPath(session, task.id, item.ItemId)} />,
+          meta={`${state.label} · ${task.title}`} trailing={chevron} to={taskPath(session, task.id, item.ItemId)} />,
       );
     }
-    if (!flagged.length && ['review', 'blocked', 'interrupted'].includes(task.status)) {
+    if (!flagged.length && ['review', 'blocked'].includes(task.status)) {
       const status = taskStatus(task.status);
       attention.push(
         <ListRow key={task.id} icon={<StatusIcon status={status.status} label={status.label} />} title={task.title}

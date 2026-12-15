@@ -14,6 +14,8 @@ export type ConnectedTask = {
   delivery: string;
   items: Record<string, string>[];
   updated: number;
+  notes?: string;
+  handoff?: string;
 };
 
 export const connectedKey = profileQueryKey(['connected']);
@@ -29,7 +31,10 @@ export function useConnected(enabled = true) {
   });
 }
 
-type Change = { id: string; session?: string; project?: string; status?: string; title?: string }
+type Change = {
+  id: string; session?: string; project?: string; status?: string; title?: string; notes?: string;
+  add_item?: string; edit_item?: { ItemId: string } & Record<string, string>; combine?: string;
+}
   | { id?: never; session: string; title: string; project?: string };
 
 export function saveConnected({ id, ...body }: Change) {
