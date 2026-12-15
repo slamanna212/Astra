@@ -54,7 +54,7 @@ export const SESSIONS: SessionDetail[] = [
   session('daily-brief', 'Daily brief', 9 * HOUR, { source: 'cron', model: 'gpt-5.2-mini' }),
   session('orbit-triage', 'Orbit ticket triage', 1 * DAY + 2 * HOUR, { source: 'discord' }),
   session('cli-tests', 'Refactor auth module', 2 * DAY, { source: 'cli' }),
-  session('plain-chat', 'Weekend meal plan', 3 * DAY, { tool_call_count: 0, message_count: 4 }),
+  session('plain-chat', 'Weekend meal plan', 3 * DAY, { source: 'tui', tool_call_count: 0, message_count: 4 }),
   session('failed-turn', 'Rotate the Cloudflare token', 6 * DAY),
   session('old-archived', 'Old migration notes', 20 * DAY, { archived: true }),
   session('old-archived-2', 'Router firmware upgrade', 40 * DAY, { archived: true }),

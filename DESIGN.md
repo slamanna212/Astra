@@ -97,7 +97,7 @@ Status tints: `--astra-primary-soft` (teal), `--astra-accent-soft` (sand), `--as
 | queued | `graphite` | `--astra-text-dim` | hollow dot |
 | cancelled / ended | `graphite` | `--astra-text-disabled` | square |
 
-This lives in one module: `lib/status.ts` (`STATUS[status] → { color, label, icon }`). Never use Mantine's `orange`, `blue` or `yellow`.
+This lives in one module: `lib/status.ts` (`STATUS[status] → { color, label, icon }`). Never use Mantine's `orange`, `blue` or `yellow` for a status. (Session types are not states and have their own hues, §3.4.)
 
 ### 3.3 The bot colour inside content
 Only two places:
@@ -105,6 +105,23 @@ Only two places:
 2. The 2px selected-row rail in the session list.
 
 Everything else uses teal for interaction.
+
+### 3.4 Session types: one hue each
+Session sources (types) are not states, but they do get their own hue so they read apart at a glance on the session-row dot, `SourceBadge` and the type filter. One module: `lib/sources.ts` (`sourceColor(source)`, a Mantine colour name, drawn at shade 6).
+
+| Source | Mantine color |
+|---|---|
+| webui | `green` |
+| cli | `blue` |
+| tui | `pink` |
+| discord | `discord` (brand blurple) |
+| subagent | `violet` |
+| cron | `lime` |
+| oneshot / unknown | `graphite` |
+
+Rules:
+- A type hue never equals the running (`teal`) or needs-you (`sand`) colour, nor `red` (failed). `yellow`, `orange`, `grape` and `cyan` stay unused (too close to sand, red or teal). `blue` is allowed **only** as the `cli` type hue, never for status or interaction.
+- When a session has a live turn, the state colour replaces the type hue on its dot (effect in §7). The user must always be able to tell "what kind" from "what's happening".
 
 ---
 
@@ -244,6 +261,7 @@ Artifacts saved during a turn show as chips under the reply: file icon · name �
 ## 7. Motion
 - 120ms `cubic-bezier(.2,.6,.3,1)` for state, 240ms for entry. Only `opacity` and `transform`.
 - Allowed loops: the running dot pulse and the "thinking" shimmer. Nothing else loops.
+- **Exception — session-list live dot** (requested so live chats stand out): a running row's dot grows to 9px with a teal ring that ripples outward to 2.3× (transform + opacity, 1.6s); a needs-you row's dot has a steady sand halo and breathes slowly (opacity, 2.4s). Both rows get a faint left-edge wash of the state colour. Reduced motion keeps a static outer ring (running) / halo (needs you). Row height never changes.
 - Everything respects `prefers-reduced-motion`.
 
 ---
@@ -265,7 +283,7 @@ Artifacts saved during a turn show as chips under the reply: file icon · name �
 ## 9. Checklist for any new UI (PR template)
 - [ ] Uses the components in §5. No new bordered `Paper` used as a wrapper.
 - [ ] The route declares its context action (or accepts New chat).
-- [ ] Status colours come from `lib/status`. No `orange`/`blue`/`yellow`.
+- [ ] Status colours come from `lib/status`, type hues from `lib/sources`. No `orange`/`yellow`; `blue` only as the cli type hue.
 - [ ] Anything long-running shows `StepProgress`.
 - [ ] The empty, loading (`Skeleton`, not bare `Loader`) and error states are designed.
 - [ ] Raw IDs are mono, truncated and copyable. They are never the headline.

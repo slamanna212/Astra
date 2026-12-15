@@ -180,6 +180,38 @@ describe('SessionList', () => {
     expect(idleRow.querySelector('[data-status]')).toBeNull();
   });
 
+  it('colours the dot by session type, and lets a live state override the type hue', async () => {
+    // s-1 is cron, s-2 discord, s-3 subagent (see makeSession).
+    const items = [makeSession(1), makeSession(2), makeSession(3)];
+    fetchMock.mockImplementation(async (input) => {
+      const path = pathOf(input);
+      if (path === '/api/profiles/default/chat/active') {
+        return jsonResponse({
+          turns: [
+            { session_id: 's-1', operation: 'chat', waiting: false },
+            { session_id: 's-2', operation: 'chat', waiting: true },
+          ],
+        });
+      }
+      if (path === '/api/profiles/default/sessions/count') return jsonResponse({ count: 0 });
+      return jsonResponse({ items, next_cursor: null });
+    });
+
+    render(<SessionList />, { route: '/chats' });
+
+    const running = await screen.findByRole('img', { name: 'Running' });
+    const waiting = screen.getByRole('img', { name: 'Waiting for your input' });
+    const dotColour = (el: Element) => (el as HTMLElement).style.getPropertyValue('--dot-color');
+    expect(dotColour(running)).toBe('var(--astra-primary)');
+    expect(dotColour(waiting)).toBe('var(--astra-accent)');
+    expect(running.closest('a')).toHaveAttribute('data-run', 'running');
+    expect(waiting.closest('a')).toHaveAttribute('data-run', 'waiting');
+
+    const idleRow = screen.getAllByTestId('session-row').find((row) => row.getAttribute('href') === '/chats/s-3')!;
+    expect(idleRow).not.toHaveAttribute('data-run');
+    expect(dotColour(idleRow.querySelector('span[aria-hidden]')!)).toBe('var(--mantine-color-violet-6)');
+  });
+
   it('shows an empty state', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ items: [], next_cursor: null }));
     render(<SessionList />, { route: '/chats' });

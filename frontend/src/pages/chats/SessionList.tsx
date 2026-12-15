@@ -14,7 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { getChildSessions } from '../../api/messages';
 import { queryKeys } from '../../api/queryKeys';
@@ -24,7 +24,7 @@ import type { ChildSession, SessionStatus, SessionSummary } from '../../api/type
 import { KNOWN_SOURCES, presetFor, sourceColor } from '../../lib/sources';
 import { useNow } from '../../hooks/useNow';
 import { formatCompactAge, formatCount, formatDateTime, formatGroupDate, sessionTitle } from '../../lib/format';
-import { StatusIcon } from '../../components/ui/StatusIcon';
+import { STATUS } from '../../lib/status';
 import classes from './SessionList.module.css';
 import { PresetControl, TypeFilterMenu } from './SessionTypeFilter';
 import { type RunState, useActiveTurns } from './useActiveTurns';
@@ -158,6 +158,7 @@ const SessionRow = memo(function SessionRow({
       component={Link}
       to={`/chats/${encodeURIComponent(session.id)}`}
       className={classes.row}
+      data-run={runState}
       // Pixel height (not a Mantine rem prop) so it matches the virtualizer's pixel math.
       style={{ height: SESSION_ROW_HEIGHT }}
       data-active={active || undefined}
@@ -165,14 +166,26 @@ const SessionRow = memo(function SessionRow({
       aria-current={active ? 'page' : undefined}
       data-testid="session-row"
     >
+      {/* The source dot doubles as the live-turn signal. A live state always wins over the type hue:
+          teal with an expanding ring while running, sand with a steady halo when the turn is
+          blocked on an approval or clarify answer. */}
       {runState ? (
-        // The source dot doubles as the live-turn signal: teal pulsing while running, steady sand
-        // when the turn is blocked on an approval or clarify answer.
-        <span className={classes.statusSlot} title={RUN_STATE_LABEL[runState]}>
-          <StatusIcon status={runState} label={RUN_STATE_LABEL[runState]} />
-        </span>
+        <span
+          className={classes.dot}
+          data-run={runState}
+          data-status={runState}
+          role="img"
+          aria-label={RUN_STATE_LABEL[runState]}
+          title={RUN_STATE_LABEL[runState]}
+          style={{ '--dot-color': STATUS[runState].token } as CSSProperties}
+        />
       ) : (
-        <span className={classes.dot} style={{ background: `var(--mantine-color-${sourceColor(session.source)}-6)` }} aria-hidden />
+        <span
+          className={classes.dot}
+          style={{ '--dot-color': `var(--mantine-color-${sourceColor(session.source)}-6)` } as CSSProperties}
+          title={session.source || undefined}
+          aria-hidden
+        />
       )}
       {session.pinned && (
         <span role="img" aria-label="Pinned" title="Pinned" className={classes.pinIcon}>

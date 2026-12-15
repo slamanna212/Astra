@@ -57,12 +57,68 @@
   }
 }
 
+/* Leading dot: the session type hue (lib/sources), replaced by the live state colour (lib/status)
+   while a turn is running or needs you. It always occupies a 6px slot so the title never shifts;
+   the larger live dot and its ring overflow into the row gap (DESIGN.md §3.4, §7). */
 .dot {
   position: relative;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
+  background: var(--dot-color);
+
+  &[data-run] {
+    width: 9px;
+    height: 9px;
+    /* Net 6px wide like the idle dot; nudged left into the row padding so the ring clears the title. */
+    margin: 0 1px 0 -4px;
+  }
+
+  /* Running: a solid teal core with a ring that ripples outward. */
+  &[data-run='running']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--dot-color);
+    animation: dotRipple 1.6s var(--astra-ease) infinite;
+  }
+
+  /* Needs you: a steady sand halo, with the core breathing slowly. */
+  &[data-run='waiting'] {
+    box-shadow: 0 0 0 3px var(--astra-accent-soft), 0 0 0 4px color-mix(in srgb, var(--dot-color) 45%, transparent);
+    animation: dotBreathe 2.4s var(--astra-ease) infinite;
+  }
+}
+
+@keyframes dotRipple {
+  0% { opacity: .9; transform: scale(1); }
+  80%, 100% { opacity: 0; transform: scale(2.3); }
+}
+
+@keyframes dotBreathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .55; }
+}
+
+/* A live row carries a faint wash of its state colour from the left edge, under hover/selected. */
+.row[data-run] {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--run-color) 11%, transparent), transparent 60%);
+}
+.row[data-run='running'] { --run-color: var(--astra-primary); }
+.row[data-run='waiting'] { --run-color: var(--astra-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Static but still distinct: running keeps a fixed outer ring, needs-you its steady halo. */
+  .dot[data-run='running']::after {
+    animation: none;
+    opacity: .55;
+    transform: scale(1.8);
+  }
+  .dot[data-run='waiting'] {
+    animation: none;
+  }
 }
 
 @keyframes sessionIn {
@@ -398,15 +454,6 @@
   font-family: var(--astra-font-mono);
   font-size: 11px;
   color: var(--astra-text-dim);
-}
-
-.statusSlot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  margin: 0 -4px;
-  flex-shrink: 0;
 }
 
 /* All / Running / Needs you. */
