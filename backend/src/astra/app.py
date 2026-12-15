@@ -19,7 +19,7 @@ from astra.db import StateDB, StateDBUnavailable
 from astra.deps import AppContext, ProfileContexts, close_context
 from astra.middleware import ApiGuardMiddleware, ProfilePathMiddleware
 from astra.profile_proxy import ProfileProxy
-from astra.research import install_research
+from astra.research import WORK_POLICY, install_research
 from astra.routes import auth as auth_routes
 from astra.routes import (
     browser_activity,
@@ -95,6 +95,9 @@ def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
             ctx.chat.workspace_policy = CARD_POLICY
             if not worker:
                 install_research("default")
+            elif settings.hermes_home.name == "work":
+                install_research("work")
+                ctx.chat.workspace_policy += "\n" + WORK_POLICY
         consumer_task = asyncio.create_task(
             CompletionConsumer(ctx, contexts).run(), name="astra-completions"
         )

@@ -30,6 +30,8 @@ def test_policy(monkeypatch, profile, args, n):
 
 @pytest.fixture
 def api(monkeypatch):
+    monkeypatch.setattr(r, "FIRE", "http://fire.test.svc.cluster.local/v2/")
+    monkeypatch.setattr(r, "DEGOOG", "http://search.test.svc.cluster.local/api/search")
     monkeypatch.setenv("EXA_API_KEY", "test")
     monkeypatch.setattr(r, "reachable", lambda url: True)
     call = Mock(return_value={"results": []})
@@ -179,7 +181,7 @@ def test_canary(api):
     assert not invoke(mode="canary")["success"]
 
 
-@pytest.mark.parametrize("profile", ["work", "default"])
+@pytest.mark.parametrize("profile", ["other", "default"])
 def test_registry(api, profile):
     reg = Mock()
     r.install_research(profile, registry=reg)
@@ -194,15 +196,105 @@ def test_registry(api, profile):
         profile == "default"
     )
     assert json.loads(extract({"urls": [U]}))["success"] == (profile == "default")
-    if profile == "work":
+    if profile == "other":
         api.assert_not_called()
     else:
         assert [x.args[0] for x in api.call_args_list] == [r.DEGOOG, r.EXA, r.FIRE + "scrape"]
 
 
-def test_private_context(api):
+def test_turn_gaps(api):
     reg = Mock()
-    r.install_research("default", registry=reg, private_context=lambda: True)
+    r.install_research("work", registry=reg)
+    extract = reg.register.call_args_list[-1].kwargs["handler"]
+    api.return_value = {"data": page(text="tiny")}
+    with r.research_turn("a"), r.research_turn("b"):
+        for task in ("a", "a", "b"):
+            assert json.loads(extract({"url": U}, task_id=task))["gaps"] == [U]
+        assert api.call_count == 2
+    with r.research_turn("a"):
+        extract({"url": U}, task_id="a")
+    assert api.call_count == 3
+
+
+def test_work_cloud_rejected(api, monkeypatch):
+    monkeypatch.setattr(r, "FIRE", "https://api.firecrawl.dev/v2/")
+    assert not r.research({"mode": "extract", "url": U}, profile="work")["success"]
+    api.assert_not_called()
+
+
+def test_public_article_slug():
+    assert r.work_url(U + "how-to-troubleshoot-a-connection-failure-with-python")
+
+
+def test_work_query_checks_opaque_values_and_keywords():
+    assert not r.work_url(U + "?q=public_customer_notes")
+    assert not r.work_url(U + "?id=" + "aB12_cd34" * 4)
+
+
+def test_work_filters_before_limit(api):
+    api.return_value = {"results": [hit("https://archive.org/python"), hit(U)]}
+    out = r.research(dict(Q, limit=1), profile="work")
+    assert [row["url"] for row in out["sources"]] == [U]
+
+
+def test_work_compare_requires_distinct_pages(api):
+    urls = [U + "#a", U.rstrip("/") + "#b"]
+    assert not r.research({"mode": "compare", "urls": urls}, profile="work")["success"]
+    api.assert_not_called()
+
+
+def test_work_empty(api):
+    out = r.research(dict(Q, public=True), profile="work")
+    assert not out["success"] and out["retryable"] is False
+    assert "stop" in out["error"].lower() and "empty" in out["error"].lower()
+    api.assert_called_once()
+
+
+def test_work_gap(api):
+    bad = U + "faq"
+    api.side_effect = [{"data": page()}, {"data": page(bad, "blocked by network security " * 30)}]
+    out = r.research({"mode": "batch", "urls": [U, bad, bad + "#a"]}, profile="work")
+    assert out["success"] and [s["url"] for s in out["sources"]] == [U]
+    assert out["gaps"] == [bad] and out["retryable"] is False
+    assert api.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        U + "?customer=abc",
+        "https://api.pullpush.io/a",
+        "https://r.jina.ai/a",
+        "https://example.internal/",
+    ],
+)
+def test_work_rejects(api, url):
+    assert not r.research({"mode": "extract", "url": url}, profile="work")["success"]
+    api.assert_not_called()
+
+
+def test_work_registry(api):
+    reg = Mock()
+    r.install_research("work", registry=reg)
+    entries = {c.kwargs["name"]: c.kwargs for c in reg.register.call_args_list}
+    search = entries["web_search"]
+    assert search["check_fn"]() and "deep" not in search["schema"]["parameters"]["properties"]
+    api.return_value = {"results": [hit(U)], "data": page()}
+    assert json.loads(search["handler"](Q, profile="default"))["success"]
+    extract = entries["web_extract"]["handler"]
+    for args in ({"url": U}, {"urls": [U], "char_limit": None}):
+        assert json.loads(extract(args))["success"]
+    assert [c.args[0] for c in api.call_args_list] == [
+        r.DEGOOG,
+        r.FIRE + "scrape",
+        r.FIRE + "scrape",
+    ]
+
+
+@pytest.mark.parametrize("profile", ["work", "default"])
+def test_private_context(api, profile):
+    reg = Mock()
+    r.install_research(profile, registry=reg, private_context=lambda: True)
     for call in reg.register.call_args_list:
         assert not json.loads(call.kwargs["handler"](dict(Q, public=True)))["success"]
     api.assert_not_called()

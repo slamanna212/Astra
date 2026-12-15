@@ -7,9 +7,11 @@ import re
 import socket
 import time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from pathlib import Path
+from threading import Lock
 from unicodedata import normalize
 from urllib.parse import unquote, urlsplit
 
@@ -31,7 +33,7 @@ PRIVATE = re.compile(
     re.I,
 )
 WALL = re.compile(
-    r"just a moment|continue shopping|robot or human|verify (?:that )?you are (?:a )?human|access denied|enable javascript|checking your browser|captcha|sign in to continue|attention required|page not found",
+    r"blocked by network security|just a moment|continue shopping|robot or human|verify (?:that )?you are (?:a )?human|access denied|enable javascript|checking your browser|captcha|sign in to continue|attention required|page not found",
     re.I,
 )
 MODES = ["search", "extract", "batch", "map", "crawl", "compare", "sources", "canary"]
@@ -98,7 +100,7 @@ def compact(value, size):
     return " ".join(value.split())[:size] if isinstance(value, str) else ""
 
 
-def discover(args, limit, metrics):
+def discover(args, limit, metrics, *, allowed_url=valid):
     query = args["query"].strip()
     if (
         not query
@@ -114,9 +116,10 @@ def discover(args, limit, metrics):
     def fetch(provider, url, **kwargs):
         metrics[provider] += 1
         try:
-            if url == 'exa:keyless':
+            if url == "exa:keyless":
                 from plugins.web.keyless_mcp import exa_search_keyless
-                rows = exa_search_keyless(query, limit)['data']['web']
+
+                rows = exa_search_keyless(query, limit)["data"]["web"]
             else:
                 rows = request(url, **kwargs)["results"]
             if not isinstance(rows, list):
@@ -130,7 +133,7 @@ def discover(args, limit, metrics):
                     row.get("content") or row.get("text") or row.get("description"), 320
                 )
                 if (
-                    not valid(link)
+                    not allowed_url(link)
                     or not snippet
                     or not title
                     or WALL.search(title + " " + snippet)
@@ -183,19 +186,130 @@ def discover(args, limit, metrics):
     return sorted(hits.values(), key=lambda x: (-x["matches"], not x["description"]))[:limit]
 
 
-def research(args, *, profile):
+WORK_POLICY = (
+    "Public research only: web_search (DeGoog only), web_extract (self-hosted Firecrawl only), "
+    "also via hermes_tools. Never send private, customer or workplace data. If all planned "
+    "searches are empty, stop and report that. Keep verified evidence, mark unavailable pages "
+    "and do not retry them. Never substitute archives, proxies, raw HTTP or probe engine settings."
+)
+WORK_MODES = ["extract", "batch", "compare", "sources"]
+
+
+WORK_EXCLUDED = (
+    "pullpush.io",
+    "jina.ai",
+    "redlib.catsarch.com",
+    "safereddit.com",
+    "archive.org",
+    "archive.is",
+    "exa.ai",
+    "firecrawl.dev",
+)
+
+
+def work_url(url):
+    if not valid(url):
+        return False
+    host = urlsplit(url).hostname
+    decoded = normalize("NFKC", unquote(url)).replace("+", " ")
+    # Ordinary article slugs are not opaque credentials. Keep the original
+    # high-entropy check on query strings and long unbroken path segments.
+    path, separator, query = decoded.partition("?")
+    if PRIVATE.search(query):
+        return False
+    words = (path.replace("-", " ") + separator + query).replace("_", " ")
+    return not PRIVATE.search(words) and not any(
+        host == name or host.endswith("." + name) for name in WORK_EXCLUDED
+    )
+
+
+# Hermes forwards the same task id through direct dispatch and kernel RPC.
+# Store only failed URLs for the lifetime of this turn, never page bodies.
+_turns = {}
+
+
+@contextmanager
+def research_turn(task_id):
+    _turns[task_id] = (Lock(), set())
+    try:
+        yield
+    finally:
+        _turns.pop(task_id, None)
+
+
+def work_pages(args, limit, metrics, out, blocked):
+    # Independent scrapes: a failed job must not discard other pages.
+    urls = args.get("urls", [args.get("url")])
+    if ("url" in args and "urls" in args) or not isinstance(urls, list) or not 1 <= len(urls) <= 10:
+        raise ValueError
+    if not all(map(work_url, urls)):
+        raise ValueError
+    unique = {}
+    for url in urls:
+        link = url.split("#")[0]
+        unique.setdefault(link.rstrip("/"), link)
+    urls = list(unique.values())[:limit]
+    if args["mode"] == "compare" and len(urls) < 2:
+        raise ValueError
+    budget = args.get("char_limit")
+    if budget is not None and (type(budget) is not int or budget < 1):
+        raise ValueError
+    rows, gaps = [], []
+    for url in urls:
+        key = url.rstrip("/")
+        if key in blocked:
+            gaps.append(url)
+            continue
+        try:
+            single = {
+                "mode": "sources" if args["mode"] == "sources" else "extract",
+                "url": url,
+                "char_limit": budget,
+            }
+            result = pages(single, 1, metrics)
+        except (
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            AttributeError,
+        ):
+            metrics["unavailable"] += 1
+            result = []
+        if result:
+            rows.extend(result)
+        else:
+            gaps.append(url)
+            blocked.add(key)
+    if gaps:
+        out.update(
+            gaps=gaps,
+            retryable=False,
+            warning="Report unavailable pages; keep evidence. Do not retry or substitute archives.",
+        )
+    return rows
+
+
+def research(args, *, profile, task_id=None):
     start = time.monotonic()
     metrics = Counter()
     mode = args.get("mode", "search") if isinstance(args, dict) else None
     out = {"success": False, "metrics": metrics, "retrieved_at": datetime.now(UTC).isoformat()}
     try:
         if (
-            profile != "default"
+            profile not in ("default", "work")
+            or (profile == "work" and (mode not in ["search", *WORK_MODES] or "deep" in args))
             or args.get("private", False) is not False
             or args.get("public", True) is not True
             or mode not in MODES
         ):
             raise ValueError
+        if profile == "work":
+            endpoint = DEGOOG if mode == "search" else FIRE
+            if not (urlsplit(endpoint).hostname or "").endswith(".svc.cluster.local"):
+                raise ValueError
         allowed = {"mode", "limit", "private", "public"}
         if mode == "search":
             allowed.update(("query", "deep"))
@@ -210,8 +324,16 @@ def research(args, *, profile):
         ):
             raise ValueError
         if mode == "search":
-            rows = discover(args, limit, metrics)
+            if profile == "work":
+                rows = discover({"query": args["query"]}, limit, metrics, allowed_url=work_url)
+            else:
+                rows = discover(args, limit, metrics)
             out["data"] = {"web": rows}
+        elif profile == "work":
+            lock, blocked = _turns.get(task_id, (Lock(), set()))
+            with lock:
+                rows = work_pages(args, limit, metrics, out, blocked)
+            out["results"] = rows
         else:
             rows = pages(args, limit, metrics)
             out["results"] = rows
@@ -233,6 +355,15 @@ def research(args, *, profile):
         out["error"] = "Blocked or invalid research request"
     except (httpx.HTTPError, OSError, TimeoutError):
         out["error"] = "Research provider unavailable"
+    if profile == "work" and not out["success"]:
+        out["retryable"] = False
+        if "data" in out:
+            reason = "unavailable" if metrics["degoog_failure"] else "empty after filtering"
+            out["error"] = (
+                f"DeGoog {reason}. If all searches are empty, stop and report. No fallback or engine probes."
+            )
+        elif "results" in out:
+            out["error"] = out["warning"]
     metrics["elapsed_ms"] = round((time.monotonic() - start) * 1000)
     metrics["success"] = int(out["success"])
     logging.getLogger(__name__).info(
@@ -324,7 +455,7 @@ def pages(args, limit, metrics):
         metrics["extract_quality"] = int(bool(rows) and "python" in rows[0]["content"].lower())
         return rows if metrics["search_quality"] and metrics["extract_quality"] else []
     urls = args.get("urls", [args.get("url")])
-    budget = args.get("char_limit", 1200)
+    budget = 1200 if args.get("char_limit") is None else args["char_limit"]
     if type(budget) is not int or budget < 1:
         raise ValueError
     if (
@@ -392,7 +523,7 @@ def install_research(profile, *, registry=None, private_context=None):
         from model_tools import registry
 
     def enabled():
-        return profile == "default"
+        return profile in ("default", "work")
 
     def handler_for(search):
         def handle(args, **kwargs):
@@ -406,7 +537,9 @@ def install_research(profile, *, registry=None, private_context=None):
                 return json.dumps({"success": False, "error": "Use web_search"})
             else:
                 args = {"mode": "extract", **args}
-            return json.dumps(research(args, profile=profile), ensure_ascii=False)
+            return json.dumps(
+                research(args, profile=profile, task_id=kwargs.get("task_id")), ensure_ascii=False
+            )
 
         return handle
 
@@ -430,6 +563,9 @@ def install_research(profile, *, registry=None, private_context=None):
         "url": {"type": "string"},
         "char_limit": {"type": "integer", "minimum": 1},
     }
+    if profile == "work":
+        search_props = {**common, "query": search_props["query"]}
+        extract_props["mode"] = {"type": "string", "enum": WORK_MODES}
     for name, description, properties, required in [
         (
             "web_search",
@@ -444,6 +580,8 @@ def install_research(profile, *, registry=None, private_context=None):
             [],
         ),
     ]:
+        if profile == "work":
+            description = WORK_POLICY
         schema = {
             "name": name,
             "description": description,

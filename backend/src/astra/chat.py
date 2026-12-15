@@ -965,7 +965,8 @@ class ChatManager:
                  "persist_user_display_metadata": turn.user_display_metadata},
             )
             from astra.browser_activity import browser_turn
-            with browser_turn(self._settings.hermes_home, turn):
+            from astra.research import research_turn
+            with browser_turn(self._settings.hermes_home, turn), research_turn(turn.session_id):
                 result = agent.run_conversation(**run_kwargs)
             turn.identity = Identity.reported(agent, result, turn.created, turn.identity)
             with turn.lock:
