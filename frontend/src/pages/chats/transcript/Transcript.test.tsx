@@ -2,7 +2,9 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message } from '../../../api/types';
 import { jsonResponse, render } from '../../../test/render';
+import { WorkspaceScope } from '../workspace/Workspace';
 import { Transcript } from './Transcript';
+import classes from './Transcript.module.css';
 
 const markdownRenders = vi.hoisted(() => vi.fn());
 vi.mock('react-markdown', async (importOriginal) => {
@@ -95,6 +97,27 @@ describe('Transcript', () => {
     expect(rendered.length).toBeLessThan(TOTAL_MESSAGES);
     // Sanity: comfortably more than a single screenful would need, but nowhere near the full set.
     expect(rendered.length).toBeLessThan(60);
+  });
+
+  it('renders one research card per turn, inside the assistant column, with no per-step pipeline', async () => {
+    const result = JSON.stringify({ results: [{ url: 'https://example.org/page', characters: 500, title: 'Example guide' }] });
+    const at = (id: number, patch: Partial<Message>): Message => ({ ...makeMessage(id), ...patch });
+    const step = (id: number, name: string): Message[] => [
+      at(id, { role: 'assistant', content: null, tool_calls: [{ id: name, name, arguments: {}, arguments_truncated: false }] }),
+      at(id + 1, { role: 'tool', content: result, tool_name: name, tool_call_id: name }),
+    ];
+    const items = [at(1, { role: 'user', content: 'Check the documentation' }), ...step(2, 'web_search'),
+      at(4, { role: 'assistant', content: 'Checking the guide.' }), ...step(5, 'web_extract')];
+    fetchMock.mockImplementation(async (input) => String(input).includes('/children') ? jsonResponse({ items: [] })
+      : String(input).includes('/deliverables') ? jsonResponse([])
+      : jsonResponse({ items, has_older: false, has_newer: false, oldest_id: 1, newest_id: 6 }));
+    render(<WorkspaceScope append={vi.fn()}><Transcript sessionId="research" /></WorkspaceScope>, { route: '/chats/research' });
+    const view = await screen.findByText('View sources');
+    expect(screen.getAllByText('Research sources')).toHaveLength(1);
+    expect(screen.getByText('1 read')).toBeInTheDocument();
+    expect(screen.queryAllByLabelText('Research pipeline')).toHaveLength(0);
+    // Same content column as the step cards: past the avatar gutter, never full row width.
+    expect(view.closest(`.${classes.assistantContent}`)).not.toBeNull();
   });
 
   it('shows an empty state for a conversation with no visible messages', async () => {

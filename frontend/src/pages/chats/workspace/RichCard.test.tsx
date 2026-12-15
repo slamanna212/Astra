@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '../../../test/render';
 import type { ToolItem } from '../../../lib/turnBlocks';
@@ -77,25 +77,10 @@ describe('ResearchPipeline', () => {
     resultTruncated: false, risk: false, timestamp: null, subagents: [], result: JSON.stringify(result),
   });
 
-  it('reads search, extract and synthesis from tool metrics', () => {
-    render(
-      <ResearchPipeline
-        block={{
-          kind: 'activity',
-          key: 'r',
-          items: [
-            tool('web_search', { success: true, metrics: { usable: 4, weak: 1 }, sources: [{ url: 'https://a', provider: 'degoog' }, { url: 'https://b', provider: 'exa' }] }),
-            tool('web_extract', { success: true, metrics: { usable: 3, rejected: 1 }, sources: [{ url: 'https://a', provider: 'firecrawl' }] }),
-          ],
-        }}
-      />,
-    );
-    const pipeline = screen.getByLabelText('Research pipeline');
-    expect(within(pipeline).getByText('DeGoog · 4 relevant')).toBeInTheDocument();
-    expect(within(pipeline).getByText('Weak, so Exa was added · +1')).toBeInTheDocument();
-    expect(within(pipeline).getByText('Firecrawl · 3/4')).toBeInTheDocument();
-    expect(within(pipeline).getByText('1 rejected')).toBeInTheDocument();
-    expect(within(pipeline).getByText('2 sources')).toBeInTheDocument();
+  it('leaves successful research progress to the turn-level sources card', () => {
+    const items = [tool('web_search', { sources: [{ url: 'https://example.org' }] }), tool('web_extract', {})];
+    const { container } = render(<ResearchPipeline block={{ kind: 'activity', key: 'r', items }} />);
+    expect(container.querySelector('[aria-label="Research pipeline"]')).toBeNull();
   });
 
   it('turns an insufficient-evidence result into a failure notice', () => {
