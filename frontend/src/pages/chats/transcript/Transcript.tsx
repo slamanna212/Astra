@@ -36,7 +36,7 @@ import { buildTranscriptEntries, type ActivityBlock, type TranscriptEntry } from
 import { MessageRow } from './MessageRow';
 import { isLiveAnswerCanonical, type LiveTurn } from '../../../lib/liveTurn';
 import { LiveTurnRow } from './LiveTurnRow';
-import { AssistantBlockRow, type BlockContext } from './AssistantBlockRow';
+import { AssistantBlockRow, AssistantFrame, type BlockContext } from './AssistantBlockRow';
 import { SkillCommandResult } from './SkillCommandResult';
 import { EmptyChat } from './EmptyChat';
 import classes from './Transcript.module.css';
@@ -514,9 +514,14 @@ export const Transcript = memo(function Transcript({
                   />
                 )}
                 </CitationScope.Provider>
-                {projected.get(row.key)?.map((card,i)=>(
-                  <MeasuredCard running={row.kind==='live' && running} key={`${card.kind}-${i}`} id={`${sessionId}:${row.key}:${card.kind}:${i}`} card={card} />
-                ))}
+                {/* Turn-level cards share the assistant column, so they line up with the step cards. */}
+                {!!projected.get(row.key)?.length && (
+                  <AssistantFrame avatar={false}>
+                    {projected.get(row.key)!.map((card,i)=>(
+                      <MeasuredCard running={row.kind==='live' && running} key={`${card.kind}-${i}`} id={`${sessionId}:${row.key}:${card.kind}:${i}`} card={card} />
+                    ))}
+                  </AssistantFrame>
+                )}
               </div>
             </div>
           );
