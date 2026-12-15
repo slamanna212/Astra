@@ -41,7 +41,7 @@ export function ModelPickerModal({
   groups: ModelGroup[];
   model: string | null;
   provider: string | null;
-  defaultModel: string | null;
+  defaultModel?: string | null;
   /** `null` clears the override back to the session default. */
   onSelect: (option: ChatModelOption | null) => void;
 }) {
@@ -71,7 +71,7 @@ export function ModelPickerModal({
           aria-label="Filter models"
           leftSection={<IconSearch size={15} />}
         />
-        <OptionRow label="Session default" detail={defaultModel ?? '—'} selected={false} onClick={() => choose(null)} />
+        {defaultModel !== undefined && <OptionRow label="Session default" detail={defaultModel ?? '—'} selected={false} onClick={() => choose(null)} />}
         {visible.map((group) => (
           <Stack key={group.provider ?? 'other'} gap={2}>
             <Group gap={6} px={4}>

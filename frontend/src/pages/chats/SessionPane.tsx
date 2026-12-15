@@ -24,7 +24,7 @@ import {
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { answerChat, approveChat, chatStreamUrl, compactChat, getChatOptions, sendChat, steerChat, stopChat, type ChatStreamEvent, type ReasoningEffort } from '../../api/chat';
 import { uploadFile } from '../../api/files';
 import { listSkills } from '../../api/skills';
@@ -229,7 +229,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     },
   });
 
-  const choice = modelChoice.sessionId === sessionId ? modelChoice : { sessionId };
+  const handoff = useLocation().state?.taskModel as typeof modelChoice | undefined;
+  const choice = modelChoice.sessionId === sessionId && modelChoice.model !== undefined
+    ? modelChoice : handoff?.sessionId === sessionId ? handoff : { sessionId };
   const sessionModel = options.data?.session_model ?? null;
   const selectedModel = choice.model === undefined ? (sessionModel ?? options.data?.default_model ?? null) : choice.model;
   const selectedProvider = choice.provider === undefined

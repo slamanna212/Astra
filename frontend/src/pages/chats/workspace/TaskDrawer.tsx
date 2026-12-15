@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActionIcon, Box, Button, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Button, Drawer, Group, Select, SimpleGrid, Skeleton, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconArrowForwardUp, IconChevronLeft, IconChevronRight, IconGitPullRequest, IconLink, IconListCheck, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQueries, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
@@ -8,6 +8,8 @@ import { connectedKey, saveConnected, taskPath, useConnected, type ConnectedTask
 import { queryKeys } from '../../../api/queryKeys';
 import { getSession } from '../../../api/sessions';
 import { EmptyState, ListGroup, ListRow, Notice, Section, ShortId, StatusBadge, StatusIcon, StepProgress, Surface } from '../../../components/ui';
+import { TaskHandoff } from './TaskHandoff';
+import { ScopeEditor } from './ScopeEditor';
 import { DevelopmentEvidence } from './DevelopmentEvidence';
 import { ResearchHistory } from './ResearchHistory';
 import { itemCounts, itemStatus, kindLabel, TASK_STATUSES, taskStatus } from './taskStatus';
@@ -15,7 +17,7 @@ import { itemCounts, itemStatus, kindLabel, TASK_STATUSES, taskStatus } from './
 type Props = { session: string; draft: (text: string) => void };
 type Pick = (task?: string, item?: string) => void;
 type Change = Parameters<typeof saveConnected>[0];
-type Save = UseMutationResult<ConnectedTask, Error, Change>;
+export type Save = UseMutationResult<ConnectedTask, Error, Change>;
 
 export function TaskDrawer({ session, draft }: Props) {
   const [params, setParams] = useSearchParams();
@@ -89,6 +91,7 @@ function TaskDetail({ task, session, item, select, draft, save }: {
   task: ConnectedTask; session: string; item: string | null; select: Pick; draft: (text: string) => void; save: Save;
 }) {
   const status = taskStatus(task.status);
+  const [preview, setPreview] = useState(false);
   const selected = task.items.find(row => row.ItemId === item);
   const follow = (text: string) => draft(`Continue task ${task.id}\n${text}`);
   return (
@@ -109,9 +112,13 @@ function TaskDetail({ task, session, item, select, draft, save }: {
           )}
           {task.delivery === 'local' && <Text size="xs" c="dimmed">Local delivery</Text>}
         </Stack>
-        <Button size="xs" variant="light" leftSection={<IconArrowForwardUp size={15} />} onClick={() => follow('')}>Continue task</Button>
+        <Group gap="xs">
+          <Button size="xs" variant="light" leftSection={<IconArrowForwardUp size={15} />} onClick={() => follow('')}>Continue task</Button>
+          {task.handoff && <Button size="xs" variant="light" aria-expanded={preview} onClick={() => setPreview(!preview)}>Handoff</Button>}
+        </Group>
       </Group>
 
+      {preview && <TaskHandoff task={task} session={session} />}
       {item && !selected && <Notice>That item is no longer in this task.</Notice>}
 
       {task.items.length > 0 && (
@@ -129,11 +136,13 @@ function TaskDetail({ task, session, item, select, draft, save }: {
         </Section>
       )}
 
+      <ScopeEditor key={selected?.ItemId ?? 'new'} task={task} row={selected} save={save} />
       {selected?.ItemId && <DevelopmentEvidence task={task} itemId={selected.ItemId} />}
       {task.kind === 'research' && <ResearchHistory task={task} onReference={follow} />}
 
       <LinkedChats task={task} session={session} item={selected?.ItemId} />
-      <Details key={JSON.stringify([task.project, task.status])} task={task} save={save} />
+      <CombineTask task={task} save={save} />
+      <Details key={JSON.stringify([task.project, task.status, task.title, task.notes])} task={task} save={save} />
     </>
   );
 }
@@ -162,19 +171,52 @@ function LinkedChats({ task, session, item }: { task: ConnectedTask; session: st
   );
 }
 
+function CombineTask({ task, save }: { task: ConnectedTask; save: Save }) {
+  const [source, setSource] = useState<string | null>(null);
+  const { data } = useConnected();
+  const others = data?.filter(t => t.id !== task.id && t.status !== 'running' && t.kind !== 'incident') ?? [];
+  const duplicate = others.find(t => t.id === source);
+  if (!others.length || task.status === 'running' || task.kind === 'incident') return null;
+  return (
+    <Section label="Combine duplicates">
+      <Surface>
+        <Stack gap="sm">
+          <Select searchable clearable label="Duplicate task" placeholder="Find another task" value={source} onChange={setSource}
+            data={others.map(t => ({ value: t.id, label: [t.title, t.project, t.id.slice(0, 8)].filter(Boolean).join(' · ') }))} />
+          {duplicate && <>
+            <Notice>Move the scope ({duplicate.items.length}), notes and linked chats ({duplicate.sessions.length}) from “{duplicate.title}” into “{task.title}”. The duplicate will no longer appear separately.</Notice>
+            <Group justify="flex-end">
+              <Button size="xs" variant="subtle" color="gray" onClick={() => setSource(null)}>Cancel</Button>
+              <Button size="xs" variant="light" loading={save.isPending}
+                onClick={() => save.mutate({ id: task.id, combine: duplicate.id }, { onSuccess: () => setSource(null) })}>Confirm combine</Button>
+            </Group>
+          </>}
+        </Stack>
+      </Surface>
+    </Section>
+  );
+}
+
 function Details({ task, save }: { task: ConnectedTask; save: Save }) {
   const [project, setProject] = useState(task.project);
   const [status, setStatus] = useState(task.status);
-  const dirty = project.trim() !== task.project || status !== task.status;
+  const [notes, setNotes] = useState(task.notes ?? '');
+  const [title, setTitle] = useState(task.title);
+  const dirty = title.trim() && (title.trim() !== task.title || notes.trim() !== (task.notes ?? '') ||
+    project.trim() !== task.project || status !== task.status);
   return (
     <Section label="Details">
       <Surface>
         <form onSubmit={e => {
           e.preventDefault();
           if (!dirty) return;
-          save.mutate({ id: task.id, ...(project.trim() !== task.project && { project: project.trim() }), ...(status !== task.status && { status }) });
+          save.mutate({ id: task.id, ...(title.trim() !== task.title && { title: title.trim() }),
+            ...(notes.trim() !== (task.notes ?? '') && { notes: notes.trim() }),
+            ...(project.trim() !== task.project && { project: project.trim() }), ...(status !== task.status && { status }) });
         }}>
           <Stack gap="sm">
+            <TextInput label="Task title" maxLength={256} value={title} onChange={e => setTitle(e.currentTarget.value)} />
+            <Textarea label="Task notes" autosize minRows={2} maxLength={4000} value={notes} onChange={e => setNotes(e.currentTarget.value)} />
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
               <TextInput label="Project" maxLength={256} value={project} onChange={e => setProject(e.currentTarget.value)} />
               <Select label="Status" data={TASK_STATUSES} value={status} allowDeselect={false} onChange={value => value && setStatus(value)} />

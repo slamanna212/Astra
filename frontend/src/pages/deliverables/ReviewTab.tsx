@@ -361,7 +361,9 @@ export function ReviewTab({
         <div className={classes.decisionBar}>
           <Text size="xs" c="dimmed" className={classes.decisionText}>
             {review.pr
-              ? <>Approving merges PR #{review.pr} at <b>{review.sha.slice(0, 7)}</b> through Voyager. New commits since this diff block the merge.</>
+              ? <>Approving merges PR #{review.pr} at <b>{review.sha.slice(0, 7)}</b> through Voyager. New commits since this diff block the merge.
+                {proposal.repo.toLowerCase() === 'slamanna212/homelabargocd' &&
+                  <strong> Argo CD may deploy these changes automatically after merge.</strong>}</>
               : <>Approving creates a branch at <b>{review.sha.slice(0, 7)}</b> and opens a PR through Voyager. It doesn't merge.</>}
             {filled.length > 0 && <> {filled.length} note{filled.length === 1 ? '' : 's'} will go with a change request.</>}
           </Text>

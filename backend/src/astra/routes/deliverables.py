@@ -88,7 +88,7 @@ def session_events(ctx: Ctx, session: Link):
 
 
 def _require_task(ctx, task):
-    if not any(t["id"] == task for t in connected.list_tasks(ctx.settings)):
+    if not any(t["id"] == task or task in t.get("combined", []) for t in connected.list_tasks(ctx.settings)):
         raise HTTPException(404, "Unknown task")
 
 

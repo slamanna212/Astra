@@ -6,7 +6,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { ChatModelOption, ReasoningEffort } from '../../api/chat';
 import type { BusyTurnMode } from '../../lib/uiPreferences';
 import { ContextRing } from './ContextRing';
-import { EffortPickerModal, ModelPickerModal, type ModelGroup } from './ComposerPickers';
+import { EffortPickerModal, ModelPickerModal } from './ComposerPickers';
+import { groupModels } from './groupModels';
 import classes from './ChatComposer.module.css';
 
 /** The effort menu opens from the right end of the pill, so it grows from that corner. */
@@ -32,30 +33,6 @@ const BUSY_MODES: { mode: BusyTurnMode; title: string; description: string; plac
 ];
 
 let nextUploadId = 0;
-
-function groupModels(models: ChatModelOption[], providerOrder: string[]): ModelGroup[] {
-  const byProvider = new Map<string, ChatModelOption[]>();
-  const other: ChatModelOption[] = [];
-  for (const option of models) {
-    if (option.provider) {
-      if (!byProvider.has(option.provider)) byProvider.set(option.provider, []);
-      byProvider.get(option.provider)!.push(option);
-    } else {
-      other.push(option);
-    }
-  }
-  const groups: ModelGroup[] = [];
-  for (const provider of providerOrder) {
-    const group = byProvider.get(provider);
-    if (group?.length) {
-      groups.push({ provider, models: group });
-      byProvider.delete(provider);
-    }
-  }
-  for (const [provider, group] of byProvider) groups.push({ provider, models: group });
-  if (other.length) groups.push({ provider: null, models: other });
-  return groups;
-}
 
 export function ChatComposer({
   running,

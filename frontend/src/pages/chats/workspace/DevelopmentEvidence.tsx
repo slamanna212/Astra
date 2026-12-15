@@ -29,7 +29,7 @@ function reported(value: string | undefined) {
 /** Per-item evidence the agent recorded, plus an on-request read of the PR and its head CI. */
 export function DevelopmentEvidence({ task, itemId }: { task: ConnectedTask; itemId?: string | null }) {
   const row = task.items.find(r => r.ItemId === itemId);
-  if (!['development', 'plan'].includes(task.kind) || !row) return null;
+  if (!row) return null;
   const linked = Boolean(row.PR && task.repo);
   return (
     <Evidence key={JSON.stringify([task.id, task.updated, row.ItemId, row.PR, row.SHA])} task={task} row={row} linked={linked} />
@@ -50,6 +50,7 @@ function Evidence({ task, row, linked }: { task: ConnectedTask; row: Row; linked
   const stale = live && row.SHA && (live.stale || row.SHA !== live.head);
   const blocker = row.Blockers || (row.Status === 'blocked' ? row.Detail || 'Blocked' : '');
   const items: KeyValueItem[] = [
+    ...(row.Detail ? [{ label: 'Detail', value: reported(row.Detail), wide: true }] : []),
     { label: 'Changes', value: reported(row.Diff), wide: true },
     { label: 'Tests', value: reported(row.Tests) },
     { label: 'Blockers', value: reported(blocker) },

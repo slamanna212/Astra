@@ -11,6 +11,7 @@ from contextlib import closing, contextmanager
 from uuid import uuid4
 
 from astra import hermes_bridge
+from astra.development import merge_evidence
 from astra.interrupted import Checkpoints
 
 
@@ -59,6 +60,8 @@ def _get(db, key):
 
 
 def _save(db, task):
+    if "updated" in task and _get(db, task["id"]) == task:
+        return task
     task["updated"] = time.time()
     db.execute(
         "INSERT OR REPLACE INTO tasks VALUES(?,?,?)",
@@ -67,22 +70,135 @@ def _save(db, task):
     return task
 
 
+def _handoff(task):
+    items = task["items"]
+    done = sum(i["Status"] == "done" for i in items)
+    lines = [
+        f"{_safe(task['title'])[:160]} [{task['status']}] — {done} done, {len(items) - done} remaining",
+        "Do not repeat completed writes. Verify external effects before retrying; ask if uncertain.",
+    ]
+    for field in ("project", "repo", "base", "delivery", "stop", "decision", "activity", "notes"):
+        if task.get(field):
+            value = _safe(task[field]) if field in ("project", "repo", "base") else task[field]
+            lines.append(f"{field}: {value[:320]}")
+    for row in sorted(items, key=lambda i: (not i.get("External"), i["Status"] == "done")):
+        evidence = " ".join(
+            f"{k}: {row[k][:100]}"
+            for k in ("External", "PR", "SHA", "Blockers", "Attention", "Tests", "Diff", "Detail")
+            if row.get(k)
+        )
+        lines.append(f"{row['Status']}: {row['Item'][:100]} ({row['ItemId']}) {evidence}")
+    text = "\n".join(lines)
+    if len(text) > 3000:
+        text = text[:2920] + "… [partial; check full task before acting]"
+    return text
+
+
+def _public(task):
+    if not task or "incident" in task:
+        return task
+    return {**task, "handoff": _handoff(task)}
+
+
 def create_task(settings, session, title, project=""):
     with _write(settings) as db:
-        return _save(db, {**_new(session, title, "manual"), "project": project})
+        return _public(_save(db, {**_new(session, title, "manual"), "project": project}))
 
 
-def update_task(settings, key, *, session=None, **changes):
+class TaskConflict(Exception):
+    pass
+
+
+def _combine(db, task, source_id):
+    if source_id == task["id"]:
+        raise TaskConflict("Cannot combine a task with itself")
+    if source_id in task.get("combined", []):
+        return task
+    source = _get(db, source_id)
+    if not source or "incident" in source or "merged_into" in source:
+        return None
+    if (
+        "running" in (task["status"], source["status"])
+        or db.execute(
+            "SELECT 1 FROM turns WHERE active=1 AND task IN (?,?)", (task["id"], source_id)
+        ).fetchone()
+    ):
+        raise TaskConflict("Cannot combine active tasks")
+    for field in ("project", "repo", "base", "delivery"):
+        if source[field] and task[field] and source[field] != task[field]:
+            raise TaskConflict(f"Conflicting {field}")
+        task[field] = task[field] or source[field]
+    rows = {i["ItemId"]: i for i in task["items"]}
+    for item in source["items"]:
+        if rows.setdefault(item["ItemId"], item) != item:
+            raise TaskConflict("Conflicting item evidence")
+    notes = list(dict.fromkeys(t["notes"] for t in (task, source) if t.get("notes")))
+    task["notes"] = "\n".join(notes)
+    if len(rows) > 60 or len(task["notes"]) > 4000:
+        raise TaskConflict("Combined scope or notes too large")
+    for field in ("stop", "decision", "activity"):
+        values = dict.fromkeys(t[field] for t in (task, source) if t.get(field))
+        if values:
+            task[field] = "; ".join(values)
+            if len(task[field]) > 1000:
+                raise TaskConflict("Combined history too large")
+    task["items"] = list(rows.values())
+    task["sessions"] = list(dict.fromkeys(task["sessions"] + source["sessions"]))
+    priority = ["done", "open", "review", "blocked", "interrupted"]
+    task["status"] = max((task["status"], source["status"]), key=priority.index)
+    # Retain source IDs for immutable deliverables, but route resumed turns to the survivor.
+    task.setdefault("combined", []).extend([source_id, *source.get("combined", [])])
+    source["merged_into"] = task["id"]
+    _save(db, source)
+    db.execute("UPDATE turns SET task=? WHERE task=?", (task["id"], source_id))
+    return _save(db, task)
+
+
+def update_task(
+    settings, key, *, session=None, add_item=None, edit_item=None, combine=None, **changes
+):
     with _write(settings) as db:
         task = _get(db, key)
         if not task:
             return None
         if session and session not in task["sessions"]:
             task["sessions"].append(session)
-        if "incident" in task:
+        if "incident" in task or "merged_into" in task:
             return None
+        if combine:
+            return _public(_combine(db, task, combine))
+        if "notes" in changes:
+            changes["notes"] = _safe(changes["notes"])[:4000]
+        items = task["items"]
+        was_blocked = any(i["Status"] == "blocked" or i.get("Blockers") for i in items)
+        previous_items = [i.copy() for i in items]
+        if add_item:
+            label = _safe(add_item)[:4000]
+            if not any(i["Item"] == label for i in items):
+                if len(items) >= 60:
+                    raise TaskConflict("Scope is limited to 60 items")
+                items.append(
+                    {"ItemId": str(uuid4()) + ":0", "Item": label, "Status": "open", "Detail": ""}
+                )
+        if edit_item:
+            item = next((i for i in items if i["ItemId"] == edit_item["ItemId"]), None)
+            if not item:
+                return None
+            merge_evidence(item, edit_item)
+            for field in ("Item", "Detail"):
+                if field in edit_item:
+                    item[field] = _safe(edit_item[field])[:4000]
+            if "Status" in edit_item:
+                item["Status"] = edit_item["Status"]
+        if previous_items != items and task["status"] not in ("running", "interrupted"):
+            if any(i["Status"] == "blocked" or i.get("Blockers") for i in items):
+                task["status"] = "blocked"
+            elif (was_blocked and task["status"] == "blocked") or (
+                task["status"] == "done" and any(i["Status"] != "done" for i in items)
+            ):
+                task["status"] = "open"
         task.update(changes)
-        return _save(db, task)
+        return _public(_save(db, task))
 
 
 @contextmanager
@@ -116,7 +232,7 @@ def _view(settings, db, task):
         ).fetchall()
         if sessions and not any(_live(settings, s) for (s,) in sessions):
             task["status"] = "interrupted"
-    return task
+    return _public(task)
 
 
 def list_tasks(settings) -> list[dict]:
@@ -125,7 +241,9 @@ def list_tasks(settings) -> list[dict]:
             return []
         return [
             _view(settings, db, json.loads(body))
-            for (body,) in db.execute("SELECT body FROM tasks ORDER BY updated DESC LIMIT 500")
+            for (body,) in db.execute(
+                "SELECT body FROM tasks WHERE json_extract(body,'$.merged_into') IS NULL ORDER BY updated DESC LIMIT 500"
+            )
         ]
 
 
@@ -149,7 +267,7 @@ def task_for_session(settings, session_id: str) -> dict | None:
             )
             and _live(settings, session_id)
         ):
-            return _get(db, row[0])
+            return _public(_get(db, row[0]))
     return None
 
 
@@ -217,19 +335,19 @@ def _selection(session, message):
     return plan
 
 
-def _tracker(result):
+def _workspace(result):
     data = _decode(result)
     if isinstance(data, dict) and "result" in data:
         data = _decode(data["result"])
     if (
         isinstance(data, dict)
         and data.get("astra_workspace") == 1
-        and data.get("kind") == "tracker"
+        and data.get("kind") in ("tracker", "decision")
     ):
         rows = data.get("rows")
         if isinstance(rows, list) and 1 <= len(rows) <= 60:
-            return rows
-    return []
+            return data["kind"], rows
+    return None, []
 
 
 def _kind(name):
@@ -263,6 +381,9 @@ class Tracking:
         self.pending = deque(maxlen=64)
         self.lock = threading.Lock()
         self.context = None
+        self.decision = ""
+        self.activity = deque(maxlen=6)
+        self.inflight = Counter()
         self.automatic = not self.message.startswith(
             ("Continue task ", "Implement only these selected items")
         )
@@ -279,15 +400,14 @@ class Tracking:
             key = previous["id"] if previous else marker[1] if marker else None
             if key:
                 task = _get(db, key)
-                if task and self.session in task["sessions"]:
-                    self.context = {
-                        k: task[k]
-                        for k in ("title", "project", "items", "repo", "base", "delivery")
-                    }
+                if task and "merged_into" not in task and self.session in task["sessions"]:
+                    self.context = _handoff(task)
                     self._bind(db, task)
             elif plan:
                 task = _get(db, plan["id"]) or plan
-                if self.session in task["sessions"]:
+                if "merged_into" not in task and self.session in task["sessions"]:
+                    if task is not plan:
+                        self.context = _handoff(task)
                     self._bind(db, task)
 
     def _bind(self, db, task):
@@ -300,6 +420,8 @@ class Tracking:
         with self.lock:
             if event == "tool.started":
                 names = [name] if isinstance(name, str) else []
+                if names:
+                    self.inflight[name] += 1
                 if name == "tool_call":
                     data = _decode(args)
                     calls = data.get("calls") if isinstance(data, dict) else None
@@ -328,8 +450,20 @@ class Tracking:
                 workspace = name == "present_workspace" or (
                     name == "tool_call" and self.pending and self.pending.popleft()
                 )
-                if workspace and self.key and not error and (rows := _tracker(result)):
-                    self._merge(rows)
+                if isinstance(name, str):
+                    if self.inflight[name] > 0:
+                        self.inflight[name] -= 1
+                    self.activity.append(
+                        f"{_safe(name)[:40]}: {'uncertain' if error else 'returned'}"
+                    )
+                if workspace and not error:
+                    kind, rows = _workspace(result)
+                    if kind == "tracker" and self.key:
+                        self._merge(rows)
+                    elif kind == "decision" and isinstance(rows[0], dict):
+                        question = rows[0].get("Question")
+                        if isinstance(question, str) and question.strip():
+                            self.decision = _safe(question)[:320]
 
     def _merge(self, rows):
         with _write(self.settings) as db:
@@ -340,14 +474,13 @@ class Tracking:
                     continue
                 item = items.get(row["ItemId"])
                 if item and row.get("Status") in ("done", "in progress", "open", "blocked"):
-                    from astra.development import merge_evidence
                     merge_evidence(item, row)
                     item["Status"] = row["Status"]
                     if isinstance(row.get("Detail"), str):
                         item["Detail"] = _safe(row["Detail"])[:4000]
             _save(db, task)
 
-    def finish(self, status):
+    def finish(self, status, outcome=None):
         if not self.key:
             return
         with self.lock, _write(self.settings) as db:
@@ -359,5 +492,37 @@ class Tracking:
                     "SELECT 1 FROM turns WHERE task=? AND active=1", (self.key,)
                 ).fetchone()
             ):
-                task["status"] = "review" if status == "completed" else "interrupted"
+                uncertain = [
+                    f"{_safe(n)[:40]}: uncertain" for n, count in self.inflight.items() if count
+                ]
+                task["activity"] = "; ".join((uncertain + list(self.activity))[:6])
+                task["decision"] = self.decision
+                task.pop("stop", None)
+                if status != "completed":
+                    task["status"] = "interrupted"
+                    data = outcome or {}
+                    reason = f"{data.get('error_type', '')} {data.get('message', '')}"
+                    quota = re.search(r"quota|rate[ _-]?limit|429|usage limit", reason, re.I)
+                    task["stop"] = "quota/rate limit" if quota else "interrupted"
+                elif task.get("delivery") == "pr" and not any(
+                    re.fullmatch(
+                        rf"https://github.com/{re.escape(task['repo'])}/pull/[1-9][0-9]*/?",
+                        item.get("PR", ""), re.I,
+                    ) and re.fullmatch(r"[0-9a-fA-F]{40}", item.get("SHA", ""))
+                    for item in task["items"]
+                ):
+                    task["status"] = "blocked"
+                    task["stop"] = "PR evidence missing: check GitHub before retrying; record PR URL and head SHA."
+                elif any(i["Status"] == "blocked" or i.get("Blockers") for i in task["items"]):
+                    task["status"] = "blocked"
+                elif (
+                    self.decision
+                    or task["kind"] == "plan"
+                    or any(i.get("Attention") for i in task["items"])
+                ):
+                    task["status"] = "review"
+                elif any(i["Status"] != "done" for i in task["items"]):
+                    task["status"] = "open"
+                else:
+                    task["status"] = "done"
                 _save(db, task)

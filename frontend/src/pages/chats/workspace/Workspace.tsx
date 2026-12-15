@@ -155,7 +155,7 @@ function Delivery({ card, rows, draft }: { card: Card; rows: Row[]; draft: (text
           <Button size="compact-sm" variant="light" leftSection={<IconGitPullRequest size={14} />} disabled={!rows.length}
             aria-label="Implement & open PR"
             onClick={() => { if (!open) { setRepo(last.repo); setBase(last.base); } setOpen(!open); }}>
-            Open PR{count}
+            Draft PR
           </Button>
         </Popover.Target>
         <Popover.Dropdown>
@@ -181,6 +181,9 @@ function Delivery({ card, rows, draft }: { card: Card; rows: Row[]; draft: (text
           </form>
         </Popover.Dropdown>
       </Popover>
+      <Button size="compact-sm" disabled={!rows.length} aria-label="Use selection"
+        title="Draft selected work without choosing a delivery method"
+        onClick={() => draft(implementationDraft(card, rows, null))}>Use selection{count}</Button>
     </>
   );
 }

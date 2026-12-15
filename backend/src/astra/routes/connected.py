@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from astra.connected import create_task, list_tasks, update_task
+from astra.connected import TaskConflict, create_task, list_tasks, update_task
 from astra.deps import Ctx
 
 router = APIRouter(prefix="/api/connected", tags=["connected"])
@@ -22,8 +22,31 @@ class Create(BaseModel):
     project: Project = ""
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+Evidence = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class EditItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ItemId: Session
+    Item: Label | None = None
+    Status: Literal["open", "in progress", "blocked", "done"] | None = None
+    Detail: Text | None = None
+    PR: Evidence | None = None
+    SHA: Annotated[str, StringConstraints(pattern=r"^(?:[a-fA-F0-9]{40})?$")] | None = None
+    Tests: Evidence | None = None
+    Diff: Evidence | None = None
+    External: Evidence | None = None
+    Blockers: Evidence | None = None
+
+
 class Update(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    combine: Session | None = None
+    notes: Text | None = None
+    add_item: Label | None = None
+    edit_item: EditItem | None = None
     session: Session | None = None
     title: Title | None = None
     project: Project | None = None
@@ -55,7 +78,14 @@ async def update(ctx: Ctx, id: str, body: Update):
     changes = body.model_dump(exclude_none=True)
     if not changes:
         raise HTTPException(422, "No changes")
-    task = await asyncio.to_thread(update_task, ctx.settings, id, **changes)
+    if body.combine and len(changes) != 1:
+        raise HTTPException(422, "Combine separately")
+    if body.edit_item and (body.add_item or len(changes["edit_item"]) == 1):
+        raise HTTPException(422, "Provide one scope change")
+    try:
+        task = await asyncio.to_thread(update_task, ctx.settings, id, **changes)
+    except TaskConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     if not task:
         raise HTTPException(404, "Task not found")
     return task

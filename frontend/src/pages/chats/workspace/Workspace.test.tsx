@@ -26,6 +26,9 @@ it('drafts only the selected plan item with no auto send', async () => {
   expect(draft.mock.calls[0]?.[0]).toMatch(/\nDelivery: Implement, test and open a PR for team\/app targeting release\/v2\.$/);
   fireEvent.click(screen.getByRole('button', { name: 'Implement locally' }));
   expect(draft.mock.calls[1]?.[0]).toMatch(/\nDelivery: Implement locally\.$/);
+  fireEvent.click(screen.getByRole('button', { name: 'Use selection' }));
+  expect(draft.mock.calls[2]?.[0]).toContain('Second');
+  expect(draft.mock.calls[2]?.[0]).not.toMatch(/Delivery:|First|open a PR/);
   expect(draft.mock.calls[0]?.[0]).toContain('Second');
   expect(draft.mock.calls[0]?.[0]).toContain('ItemId');
   const text = String(draft.mock.calls[0]?.[0]);

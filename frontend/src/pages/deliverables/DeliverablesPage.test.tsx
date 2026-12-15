@@ -97,6 +97,8 @@ it('reviews an already-open PR in place and merges it at the reviewed commit', a
   const dialog = await screen.findByRole('dialog', { name: 'New review' });
   expect(within(dialog).getByText('Pull request #206')).toBeVisible();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Load diff' }));
+  expect(await screen.findByText(/Argo CD may deploy/)).toBeVisible();
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith('/approve'))).toBe(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Approve and merge' }));
   expect(await screen.findByText(/Merged PR #206 at bbbbbbb as fffffff/)).toBeVisible();
   expect(body(fetcher, '/diff')).toMatchObject({ pr: 206, intended: [], deletions: [] });
