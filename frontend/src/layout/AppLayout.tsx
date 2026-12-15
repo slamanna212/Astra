@@ -8,6 +8,7 @@ import { Fragment, Suspense, useEffect } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { apiFetch } from '../api/client';
 import { getHealth, logout } from '../api/auth';
+import { useDocumentTitle } from './useDocumentTitle';
 import { useTurnNotifications } from './useTurnNotifications';
 import { listProfiles, type ProfileSummary } from '../api/profiles';
 import { queryKeys } from '../api/queryKeys';
@@ -187,6 +188,8 @@ export function AppLayout() {
   const inDetail = Boolean(activeNavItem?.hasDetail && location.pathname.length > activeNavItem.to.length + 1);
   const phoneTitle = usePhoneHeaderTitle();
   const sectionLabel = phone && inDetail && phoneTitle ? phoneTitle : activeNavItem?.label;
+  // Tab title: the open chat's name in a detail view, else the section; live counts lead.
+  useDocumentTitle(inDetail && phoneTitle ? phoneTitle : activeNavItem?.label);
 
   const newChat = useNewChat();
   const pageAction = usePageContextAction();

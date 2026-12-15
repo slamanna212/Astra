@@ -139,18 +139,13 @@ def test_inherited_source_delegates_are_nested_not_chats() -> None:
     children = {"legacy", "child", "nested"}
     for sources, expected in [
         (("webui", "cli", "tui", "discord"), top),
-        ((), top),  # All: children nested, not duplicated
+        ((), top),  # All: delegates left out, not listed
         (("subagent",), children),
         (("webui", "subagent"), top | children),
     ]:
         items, _ = list_sessions(conn, schema, ListParams(sources=sources))
-        counts = {item.id: item.child_count for item in items}
-        assert set(counts) == expected
+        assert {item.id for item in items} == expected
         assert count_sessions_by_status(conn, schema, "active", sources) == len(expected)
-        if "root" in expected:
-            assert counts["root"] == 2
-        if "child" in expected:
-            assert counts["child"] == 1
     assert [row.id for row in list_child_sessions(conn, schema, "root")] == ["legacy", "child"]
     assert [row.id for row in list_child_sessions(conn, schema, "child")] == ["nested"]
     conn.close()
@@ -170,9 +165,8 @@ def test_summary_shape(authed: TestClient) -> None:
         "id", "title", "display_name", "source", "model", "started_at", "last_activity_at",
         "ended_at", "message_count", "tool_call_count", "input_tokens", "output_tokens",
         "estimated_cost_usd", "pinned", "archived", "hidden", "parent_session_id",
-        "last_activity_description", "child_count",
+        "last_activity_description",
     }
-    assert isinstance(item["child_count"], int)
     assert isinstance(item["started_at"], float)
     assert isinstance(item["pinned"], bool)
     assert body["next_cursor"]
@@ -251,55 +245,6 @@ def test_connection_is_read_only(fixture_db_path: Path) -> None:
     with db.connection() as conn, pytest.raises(sqlite3.OperationalError):
         conn.execute("UPDATE sessions SET title = 'x' WHERE 0")
     db.close()
-
-
-def test_child_count(make_client: Any, fixture_db_path: Path, tmp_path: Path) -> None:
-    """child_count reflects the number of source='subagent' sessions with parent_session_id
-    pointing at this row (the fixture DB has zero parent/child links by default, so this seeds
-    some directly). A non-subagent row pointing at the same parent (e.g. a fork) must not count."""
-    home = tmp_path / "home"
-    home.mkdir()
-    shutil.copy2(fixture_db_path, home / "state.db")
-    # Non-subagent rows only, so the parents are guaranteed visible in the default listing.
-    rows = [r for r in _all_rows(fixture_db_path) if r["source"] != "subagent"]
-    (
-        parent_with_children,
-        parent_with_one,
-        parent_with_none,
-        child_a,
-        child_b,
-        child_c,
-        non_subagent_child,
-    ) = (r["id"] for r in rows[:7])
-
-    conn = sqlite3.connect(home / "state.db")
-    conn.execute(
-        "UPDATE sessions SET parent_session_id = ?, source = 'subagent' WHERE id IN (?, ?)",
-        (parent_with_children, child_a, child_b),
-    )
-    conn.execute(
-        "UPDATE sessions SET parent_session_id = ?, source = 'subagent' WHERE id = ?",
-        (parent_with_one, child_c),
-    )
-    # Points at parent_with_children too, but keeps its original (non-subagent) source — e.g. a
-    # forked session. Must not inflate parent_with_children's count past 2.
-    conn.execute(
-        "UPDATE sessions SET parent_session_id = ? WHERE id = ?",
-        (parent_with_children, non_subagent_child),
-    )
-    conn.commit()
-    conn.close()
-
-    from .conftest import login
-
-    client = make_client(hermes_home=home)
-    login(client)
-    body = client.get("/api/sessions", params={"limit": 200, "status": "all"}).json()
-    by_id = {i["id"]: i for i in body["items"]}
-
-    assert by_id[parent_with_children]["child_count"] == 2
-    assert by_id[parent_with_one]["child_count"] == 1
-    assert by_id[parent_with_none]["child_count"] == 0
 
 
 def test_query_plan_is_single_scan(fixture_db_path: Path) -> None:
@@ -458,7 +403,6 @@ def test_fork_copies_through_selected_message(
             "hidden": False,
             "parent_session_id": "source-session",
             "last_activity_description": None,
-            "child_count": 0,
         }
 
     authed.app.state.ctx.db.run_with_schema = detail_after_fork

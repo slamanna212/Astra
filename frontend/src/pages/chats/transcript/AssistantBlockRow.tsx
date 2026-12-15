@@ -8,7 +8,7 @@ import { StreamingMarkdown } from '../../../components/StreamingMarkdown';
 import type { ActivityDisplayMode } from '../../../lib/uiPreferences';
 import type { BlockEntry, TurnBlock } from '../../../lib/turnBlocks';
 import { SubagentList } from './SubagentCard';
-import { WorkspaceResults } from '../workspace/Workspace';
+import { TurnChoices, WorkspaceResults } from '../workspace/Workspace';
 import { ActivityGroup, CleanSummary } from './ActivityGroup';
 import { ContentParts } from './ContentParts';
 import { ThinkingBlock } from './LiveBits';
@@ -137,6 +137,8 @@ export const AssistantBlockRow = memo(function AssistantBlockRow({
     >
       <AssistantFrame avatar={entry.first}>
         <BlockView block={entry.block} context={context} pendingIsRunning={running && entry.latestTurn} latestTurn={entry.latestTurn} />
+        {/* Next-step choices follow the whole answer; a live continuation renders them instead. */}
+        {last && entry.turnActivity && <TurnChoices blocks={entry.turnActivity} />}
         {actionMessage && (
           <>
             <TurnEnding finishReason={actionMessage.finish_reason} />

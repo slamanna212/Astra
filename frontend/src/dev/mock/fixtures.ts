@@ -40,7 +40,7 @@ export const BOTS: ProfileDetail[] = [
 const session = (id: string, title: string, ago: number, extra: Partial<SessionDetail> = {}): SessionDetail => ({
   id, title, display_name: null, source: 'webui', model: 'gpt-5.2', started_at: NOW - ago - HOUR, last_activity_at: NOW - ago,
   ended_at: null, message_count: 12, tool_call_count: 8, input_tokens: 182_000, output_tokens: 9_400, estimated_cost_usd: 0.42,
-  pinned: false, archived: false, hidden: false, parent_session_id: null, last_activity_description: null, child_count: 0,
+  pinned: false, archived: false, hidden: false, parent_session_id: null, last_activity_description: null,
   context_length: 272_000, last_prompt_tokens: 61_000, context_tokens: 61_000, context_tokens_estimated: false, ...extra,
 });
 
@@ -50,11 +50,11 @@ export const SESSIONS: SessionDetail[] = [
   session('rich-cards', 'Cluster review and decisions', 25 * MIN, { message_count: 9, tool_call_count: 6 }),
   session('research', 'Longhorn replica rebuild research', 2 * HOUR, { pinned: true }),
   session('many-steps', 'Why did grafana keep restarting?', 3 * HOUR, { tool_call_count: 14 }),
-  session('subagents', 'Parallel security audit', 5 * HOUR, { child_count: 2 }),
+  session('subagents', 'Parallel security audit', 5 * HOUR),
   session('daily-brief', 'Daily brief', 9 * HOUR, { source: 'cron', model: 'gpt-5.2-mini' }),
   session('orbit-triage', 'Orbit ticket triage', 1 * DAY + 2 * HOUR, { source: 'discord' }),
   session('cli-tests', 'Refactor auth module', 2 * DAY, { source: 'cli' }),
-  session('plain-chat', 'Weekend meal plan', 3 * DAY, { tool_call_count: 0, message_count: 4 }),
+  session('plain-chat', 'Weekend meal plan', 3 * DAY, { source: 'tui', tool_call_count: 0, message_count: 4 }),
   session('failed-turn', 'Rotate the Cloudflare token', 6 * DAY),
   session('old-archived', 'Old migration notes', 20 * DAY, { archived: true }),
   session('old-archived-2', 'Router firmware upgrade', 40 * DAY, { archived: true }),
@@ -137,7 +137,7 @@ export const MESSAGES: Record<string, Message[]> = {
       { severity: 'critical', alertname: 'KubePodCrashLooping', summary: 'monitoring/grafana-7d9 restarted 7 times in 1h' },
       { severity: 'warning', alertname: 'NodeMemoryHigh', summary: 'node-2 at 91% memory' },
     ])],
-  ], 'Grafana is crash-looping on memory, and Prometheus is degraded behind it. Two decisions above before I touch anything.',
+  ], 'Grafana is crash-looping on memory, and Prometheus is degraded behind it. Two decisions below before I touch anything.',
   'Give me a status of the cluster and what you would do about it'),
   research: toolTurn('research', 'Searching public docs and issues.', [
     ['web_search', { query: 'longhorn replica rebuild after node reboot' }, {

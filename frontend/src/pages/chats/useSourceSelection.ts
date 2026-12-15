@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { profileStorageKey } from '../../lib/profileScope';
-import { DEFAULT_SOURCES, normalizeSources } from '../../lib/sources';
+import { DEFAULT_SOURCES, KNOWN_SOURCES, LISTED_SOURCES, normalizeSources, SUBAGENT_SOURCE } from '../../lib/sources';
 
 const STORAGE_KEY = 'sessionList.sources';
 
@@ -12,7 +12,10 @@ function readStoredSources(): string[] {
     if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string')) return [...DEFAULT_SOURCES];
     // An empty stored selection is a deliberate choice; one that only held since-removed ids is not.
     const known = normalizeSources(parsed);
-    if (known.join() === [...DEFAULT_SOURCES, 'subagent'].join()) return [...DEFAULT_SOURCES];
+    // Older builds kept "subagent" inside the Chats and All presets; map those back to the preset
+    // now that sub-agents only show when picked on their own in the custom filter.
+    if (known.join() === normalizeSources([...DEFAULT_SOURCES, SUBAGENT_SOURCE]).join()) return [...DEFAULT_SOURCES];
+    if (known.join() === KNOWN_SOURCES.join()) return [...LISTED_SOURCES];
     return known.length || parsed.length === 0 ? known : [...DEFAULT_SOURCES];
   } catch {
     return [...DEFAULT_SOURCES];

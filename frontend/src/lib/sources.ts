@@ -1,14 +1,15 @@
 /**
- * Mantine colour per session source. Sources aren't states (DESIGN.md §3.2), so they're neutral
- * graphite tags; Discord alone keeps its brand blurple so integration chats read apart.
+ * Mantine colour per session source (DESIGN.md §3.4). Each type has its own hue so they read apart
+ * at a glance. The hues stay clear of the status map (lib/status.ts): teal = running and sand =
+ * needs you must never be mistaken for a type, and red/yellow/orange/grape are not used.
  */
 export const SOURCE_COLORS: Record<string, string> = {
-  webui: 'graphite',
-  cli: 'graphite',
-  tui: 'graphite',
+  webui: 'green',
+  cli: 'blue',
+  tui: 'pink',
   discord: 'discord',
-  subagent: 'graphite',
-  cron: 'graphite',
+  subagent: 'violet',
+  cron: 'lime',
   // Hermes labels finite `hermes chat -q` / `hermes -z` runs "oneshot" (agent/session_source.py).
   oneshot: 'graphite',
 };
@@ -18,14 +19,19 @@ export const KNOWN_SOURCES = Object.keys(SOURCE_COLORS);
 
 /** Machine-started sessions, hidden from the default "Chats" view. */
 export const AUTOMATED_SOURCES = ['cron', 'oneshot'];
-export const CHAT_SOURCES = KNOWN_SOURCES.filter((s) => s !== 'subagent' && !AUTOMATED_SOURCES.includes(s));
+/** Delegated sub-agent sessions. No preset lists them: they are reached from the parent chat's
+    sub-agent card. Ticking the type in the custom filter lists them flat (the backend's rule too). */
+export const SUBAGENT_SOURCE = 'subagent';
+/** Every type a preset can list: all known types except sub-agents. */
+export const LISTED_SOURCES = KNOWN_SOURCES.filter((s) => s !== SUBAGENT_SOURCE);
+export const CHAT_SOURCES = LISTED_SOURCES.filter((s) => !AUTOMATED_SOURCES.includes(s));
 
 export type SourcePreset = 'chats' | 'automated' | 'all';
 
 export const SOURCE_PRESETS: readonly { value: SourcePreset; label: string; sources: readonly string[] }[] = [
   { value: 'chats', label: 'Chats', sources: CHAT_SOURCES },
   { value: 'automated', label: 'Automated', sources: AUTOMATED_SOURCES },
-  { value: 'all', label: 'All', sources: KNOWN_SOURCES },
+  { value: 'all', label: 'All', sources: LISTED_SOURCES },
 ];
 
 export const DEFAULT_SOURCES: readonly string[] = CHAT_SOURCES;

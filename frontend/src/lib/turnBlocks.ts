@@ -125,6 +125,11 @@ export type TranscriptEntry =
       actionMessage: Message | null;
       /** Belongs to the newest assistant turn, whose unanswered tool calls may still be running. */
       latestTurn: boolean;
+      /**
+       * Last block of its turn only: every activity group of the turn, so cards that must follow
+       * the turn's final text (next-step choices) can render after it rather than mid-answer.
+       */
+      turnActivity?: ActivityBlock[];
     };
 
 export type BlockEntry = Extract<TranscriptEntry, { kind: 'block' }>;
@@ -153,6 +158,9 @@ export function buildTranscriptEntries(messages: Message[], toolResults: Map<str
       if (last?.kind === 'block') {
         last.last = true;
         last.actionMessage = lastWithText ?? lastAssistant;
+        last.turnActivity = entries
+          .slice(turnStart)
+          .flatMap((entry) => (entry.kind === 'block' && entry.block.kind === 'activity' ? [entry.block] : []));
       }
     }
     turnStart = -1;

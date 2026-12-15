@@ -50,7 +50,7 @@ interface PageParam {
 type Row =
   | { key: string; kind: 'loader-top' | 'loader-bottom' }
   | { key: string; kind: 'entry'; entry: TranscriptEntry; last: boolean; continued: boolean }
-  | { key: string; kind: 'live'; turn: LiveTurn; avatar: boolean; leading: ActivityBlock | null }
+  | { key: string; kind: 'live'; turn: LiveTurn; avatar: boolean; leading: ActivityBlock | null; savedActivity: ActivityBlock[] | null }
   | { key: string; kind: 'skill-command'; exchange: SkillCommandExchange };
 
 const NEAR_EDGE_PX = 400;
@@ -155,12 +155,14 @@ export const Transcript = memo(function Transcript({
   const continuation = useMemo(() => {
     const tail = canonicalRows.at(-1);
     if (!liveContinues || tail?.kind !== 'entry' || tail.entry.kind !== 'block') {
-      return { rows: canonicalRows, leading: null as ActivityBlock | null, avatar: !liveContinues };
+      return { rows: canonicalRows, leading: null as ActivityBlock | null, avatar: !liveContinues, savedActivity: null };
     }
+    // The saved turn has not ended, so its next-step choices move below the live row's text.
+    const savedActivity = tail.entry.turnActivity ?? null;
     if (tail.entry.block.kind === 'activity') {
-      return { rows: canonicalRows.slice(0, -1), leading: tail.entry.block, avatar: tail.entry.first };
+      return { rows: canonicalRows.slice(0, -1), leading: tail.entry.block, avatar: tail.entry.first, savedActivity };
     }
-    return { rows: [...canonicalRows.slice(0, -1), { ...tail, last: false }], leading: null, avatar: false };
+    return { rows: [...canonicalRows.slice(0, -1), { ...tail, last: false }], leading: null, avatar: false, savedActivity };
   }, [canonicalRows, liveContinues]);
 
   const liveLeading = liveVisible && liveTurn ? continuation.leading : null;
@@ -190,7 +192,7 @@ export const Transcript = memo(function Transcript({
       list.push({ key: `skills-${exchange.id}`, kind: 'skill-command', exchange });
     }
     if (liveVisible && liveTurn) {
-      list.push({ key: 'live-turn', kind: 'live', turn: liveTurn, avatar: continuation.avatar, leading: continuation.leading });
+      list.push({ key: 'live-turn', kind: 'live', turn: liveTurn, avatar: continuation.avatar, leading: continuation.leading, savedActivity: continuation.savedActivity });
     }
     return list;
   }, [continuation, skillCommands, liveVisible, liveTurn]);
@@ -506,6 +508,7 @@ export const Transcript = memo(function Transcript({
                     context={blockContext}
                     avatar={row.avatar}
                     leading={row.leading}
+                    savedActivity={row.savedActivity}
                     prompts={livePrompts}
                     onRetry={onRetryLiveTurn}
                   />
