@@ -130,6 +130,15 @@ const ICONS: Record<string, Icon> = {
 
 const DOCUMENT_KINDS = new Set(['report', 'checkpoint', 'project', 'sources', 'incident']);
 
+/**
+ * Kinds whose action sends only the rows the reader ticks (Delivery: Implement locally, Draft PR,
+ * Use selection; disabled until something is picked). Other row cards' single action ("Check
+ * evidence", "Investigate", ...) works on every row when none are picked, so they read as results.
+ */
+function sendsSelection(kind: string): boolean {
+  return kind === 'plan';
+}
+
 export function WorkspaceCard({ card, onReference, running }: { running?: boolean; card: Card; onReference: (s: string) => void }) {
   if(card.kind==='sources') return <ResearchCard card={card} onReference={onReference} running={running}/>;
   return <StandardCard card={card} onReference={onReference}/>;
@@ -284,7 +293,7 @@ function StandardCard({card,onReference}:{card:Card;onReference:(s:string)=>void
           onReference={onReference}
         />
       )}
-      {kind === 'plan' ? (
+      {sendsSelection(kind) ? (
         <Delivery card={card} rows={selected} draft={onReference} />
       ) : (
         <Button size="compact-sm" variant="light" disabled={!subset.length} onClick={() => draft(follow[kind] ?? 'Discuss')}>
@@ -323,11 +332,13 @@ export function MeasuredCard({card,id,running}:{card:Card;id:string;running?:boo
 }
 
 /**
- * Cards that ask the reader to choose what happens next. They render after the turn's final text
- * (TurnChoices), never where the tool call happened, so the reader finishes the answer first.
+ * Cards that ask the reader what happens next: decisions to answer, and cards whose action sends
+ * the rows the reader picks (sendsSelection). They render after the turn's final text
+ * (TurnChoices), in the order presented, never where the tool call happened, so the reader
+ * finishes the answer first. Read-only cards stay inline.
  */
-function trailsTurn(card: Card | null): boolean {
-  return card?.kind === 'decision';
+function followsAnswer(card: Card | null): boolean {
+  return !!card && (card.kind === 'decision' || sendsSelection(card.kind));
 }
 
 export function WorkspaceResults({ block }: { block: ActivityBlock }) {
@@ -344,17 +355,17 @@ export function WorkspaceResults({ block }: { block: ActivityBlock }) {
     }
   },[observations,session]);
   return <>{observations.map(({key,card})=>{
-    if (!card || trailsTurn(card) || (session && ['sources','tracker'].includes(card.kind))) return null;
+    if (!card || followsAnswer(card) || (session && ['sources','tracker'].includes(card.kind))) return null;
     return <MeasuredCard key={key} id={`${session}:${key}`} card={card}/>;
   })}</>;
 }
 
-/** The turn's next-step cards (see trailsTurn), placed by the caller after the turn's last block. */
+/** The turn's next-step cards (see followsAnswer), placed by the caller after the turn's last block. */
 export function TurnChoices({ blocks }: { blocks: readonly TurnBlock[] }) {
   const session = useContext(ProjectionScope);
   const cards = useMemo(()=>blocks.flatMap(block=>block.kind!=='activity' ? [] : block.items.flatMap(item=>{
     const result=item.kind==='tool' && observe(item);
-    return result && trailsTurn(result.card) ? [{key:result.key,card:result.card!}] : [];
+    return result && followsAnswer(result.card) ? [{key:result.key,card:result.card!}] : [];
   })),[blocks]);
   return <>{cards.map(({key,card})=><MeasuredCard key={key} id={`${session}:${key}`} card={card}/>)}</>;
 }

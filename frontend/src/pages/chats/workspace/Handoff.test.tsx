@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { it, expect, vi } from 'vitest';
 import { render } from '../../../test/render';
-import { WorkspaceScope } from './Workspace';
+import { TurnChoices, WorkspaceScope } from './Workspace';
 import { BlockView } from '../transcript/AssistantBlockRow';
 import type { ToolItem } from '../../../lib/turnBlocks';
 const item: ToolItem = {
@@ -26,13 +26,16 @@ const item: ToolItem = {
 };
 const append = vi.fn();
 function show(tool: ToolItem, live = false) {
+  const block = { kind: 'activity' as const, key: 'test', items: [tool] };
+  // Plans render after the turn's text (TurnChoices), as AssistantBlockRow places them.
   return (
     <WorkspaceScope append={append}>
       <BlockView
-        block={{ kind: 'activity', key: 'test', items: [tool] }}
+        block={block}
         context={{ sessionId: 's', childSessions: [], activityDisplayMode: 'clean' }}
         pendingIsRunning={live}
       />
+      <TurnChoices blocks={[block]} />
     </WorkspaceScope>
   );
 }

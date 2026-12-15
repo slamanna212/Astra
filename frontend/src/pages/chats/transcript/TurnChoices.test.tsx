@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Message } from '../../../api/types';
 import type { LiveTurn } from '../../../lib/liveTurn';
@@ -13,7 +13,8 @@ const context: BlockContext = { sessionId: 's1', childSessions: [], activityDisp
 const ws = (kind: string, title: string, rows: Record<string, string>[]) =>
   JSON.stringify({ astra_workspace: 1, kind, title, rows });
 const DECISION = ws('decision', 'Next steps', [{ Question: 'Restart grafana now?', Options: 'Yes|After hours' }]);
-const PLAN = ws('plan', 'Remediation plan', [{ Step: 'Drain node-2' }]);
+const PLAN = ws('plan', 'Remediation plan', [{ Step: 'Drain node-2' }, { Step: 'Uncordon node-2' }]);
+const INCIDENT = ws('incident', 'Firing alerts', [{ severity: 'critical', alertname: 'KubePodCrashLooping', summary: 'grafana restarting' }]);
 
 function message(id: number, overrides: Partial<Message>): Message {
   return {
@@ -29,30 +30,66 @@ function before(a: HTMLElement, b: HTMLElement) {
   return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
+function renderSaved(messages: Message[], append = vi.fn()) {
+  const entries = buildTranscriptEntries(messages, buildToolResultIndex(messages));
+  render(
+    <WorkspaceScope append={append}>
+      {entries.map((entry) => entry.kind === 'block' && (
+        <AssistantBlockRow key={entry.key} entry={entry} last={entry.last} context={context} highlighted={false} running={false} />
+      ))}
+    </WorkspaceScope>,
+    { route: '/chats/s1' },
+  );
+  return append;
+}
+
 describe('next-step choices', () => {
-  it('render after the final answer of a saved turn, while other cards stay where they were made', () => {
-    const messages = [
+  it('render after the final answer of a saved turn, while read-only cards stay where they were made', () => {
+    renderSaved([
       message(1, { role: 'user', content: 'Status?' }),
-      message(2, { content: 'Pulling the cluster state.', tool_calls: [call('d'), call('p')] }),
+      message(2, { content: 'Pulling the cluster state.', tool_calls: [call('d'), call('i')] }),
       message(3, { role: 'tool', tool_call_id: 'd', tool_name: 'present_workspace', content: DECISION }),
-      message(4, { role: 'tool', tool_call_id: 'p', tool_name: 'present_workspace', content: PLAN }),
+      message(4, { role: 'tool', tool_call_id: 'i', tool_name: 'present_workspace', content: INCIDENT }),
       message(5, { content: 'Grafana is crash-looping. Pick a next step below.' }),
-    ];
-    const entries = buildTranscriptEntries(messages, buildToolResultIndex(messages));
-    render(
-      <WorkspaceScope append={vi.fn()}>
-        {entries.map((entry) => entry.kind === 'block' && (
-          <AssistantBlockRow key={entry.key} entry={entry} last={entry.last} context={context} highlighted={false} running={false} />
-        ))}
-      </WorkspaceScope>,
-      { route: '/chats/s1' },
-    );
+    ]);
     const answer = screen.getByText(/Pick a next step below/);
     const choices = screen.getByText('Next steps');
-    const plan = screen.getByText('Remediation plan');
     expect(screen.getAllByText('Next steps')).toHaveLength(1);
     expect(before(answer, choices)).toBe(true);
-    expect(before(plan, answer)).toBe(true);
+    // CSV / Open as document / Check evidence act on the whole result: it stays inline.
+    expect(screen.getAllByText('Firing alerts')).toHaveLength(1);
+    expect(before(screen.getByText('Firing alerts'), answer)).toBe(true);
+  });
+
+  it('include cards whose action sends the picked rows, after the answer and in presented order', () => {
+    const append = renderSaved([
+      message(1, { role: 'user', content: 'Status?' }),
+      message(2, { content: 'Pulling the cluster state.', tool_calls: [call('p'), call('i'), call('d')] }),
+      message(3, { role: 'tool', tool_call_id: 'p', tool_name: 'present_workspace', content: PLAN }),
+      message(4, { role: 'tool', tool_call_id: 'i', tool_name: 'present_workspace', content: INCIDENT }),
+      message(5, { role: 'tool', tool_call_id: 'd', tool_name: 'present_workspace', content: DECISION }),
+      message(6, { content: 'Grafana is crash-looping. Pick a next step below.' }),
+    ]);
+    const answer = screen.getByText(/Pick a next step below/);
+    const plan = screen.getByText('Remediation plan');
+    const choices = screen.getByText('Next steps');
+    expect(screen.getAllByText('Remediation plan')).toHaveLength(1);
+    expect(before(answer, plan)).toBe(true);
+    expect(before(plan, choices)).toBe(true);
+    expect(before(screen.getByText('Firing alerts'), answer)).toBe(true);
+
+    // Selection and the send action still work in the new place.
+    const card = within(screen.getByRole('region', { name: 'Remediation plan' }));
+    const send = card.getByRole('button', { name: 'Use selection' });
+    expect(send).toBeDisabled();
+    fireEvent.click(card.getByRole('checkbox', { name: 'Select row 2' }));
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    expect(append).toHaveBeenCalledTimes(1);
+    const draft = String(append.mock.calls[0]![0]);
+    expect(draft).toMatch(/^Implement only these selected items — Remediation plan/);
+    expect(draft).toContain('Uncordon node-2');
+    expect(draft).not.toContain('Drain node-2');
   });
 
   it('stay below the text of a live turn that keeps streaming after them', () => {
