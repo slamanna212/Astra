@@ -27,7 +27,7 @@ import { formatCompactAge, formatCount, formatDateTime, formatGroupDate, session
 import { STATUS } from '../../lib/status';
 import classes from './SessionList.module.css';
 import { PresetControl, TypeFilterMenu } from './SessionTypeFilter';
-import { type RunState, useActiveTurns } from './useActiveTurns';
+import { countRunStates, type RunState, useActiveTurns } from './useActiveTurns';
 import { useSourceSelection } from './useSourceSelection';
 
 export const SESSION_ROW_HEIGHT = 44;
@@ -325,15 +325,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
     () => (runFilter === 'all' ? loaded : loaded.filter((session) => runStates.get(session.id) === runFilter)),
     [loaded, runFilter, runStates],
   );
-  const runCounts = useMemo(() => {
-    let running = 0;
-    let waiting = 0;
-    for (const state of runStates.values()) {
-      if (state === 'running') running += 1;
-      else if (state === 'waiting') waiting += 1;
-    }
-    return { running, waiting };
-  }, [runStates]);
+  const runCounts = useMemo(() => countRunStates(runStates), [runStates]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
   // Sub-agent groups are collapsed by default (the badge on the parent row shows the count) and
