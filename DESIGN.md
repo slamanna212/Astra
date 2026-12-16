@@ -168,6 +168,7 @@ Each one is a thin wrapper over Mantine in `frontend/src/components/ui/`. A new 
   - **dock**: pinned above the composer while running, 36px tall, with a chevron that scrolls to the activity. The dock is the only running indicator on the composer.
   - **mini**: 48px bar + `8/11` for list rows (chat list, Task center, Browser cards).
 - The step count can grow. Animate the denominator change with a 120ms fade. Never animate backwards.
+- Delegated subagents count as their own steps (one per child, state from the child's lifecycle); the `delegate_task` wrapper call itself is not counted separately. Completed children stay in the count as done.
 
 ### 5.2 Buttons
 - Per view: one `filled` primary at most, which is usually the context action. `light` for secondary, `subtle` for tertiary, `default` only inside forms.

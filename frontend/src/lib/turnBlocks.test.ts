@@ -176,6 +176,43 @@ describe('buildLiveBlocks', () => {
     })]);
   });
 
+  it('marks a background delegate host done when its child completes', () => {
+    const [group] = buildLiveBlocks(live([
+      { kind: 'subagent', data: { event: 'subagent.start', subagent_id: 's1', goal: 'Audit logs' } },
+      { kind: 'subagent', data: { event: 'subagent.complete', subagent_id: 's1', status: 'completed' } },
+    ])) as ActivityBlock[];
+    const host = group!.items[0] as ToolItem;
+    expect(host.name).toBe('delegate_task');
+    expect(host.subagents).toHaveLength(1);
+    expect(host.subagents[0]!.status).toBe('done');
+    expect(host.status).toBe('done');
+  });
+
+  it('marks a background host done or error after its tool.completed, keeping it running until all children finish', () => {
+    const blocks = buildLiveBlocks(live([
+      completed('delegate_task'),
+      { kind: 'subagent', data: { event: 'subagent.start', subagent_id: 's1', goal: 'One' } },
+      { kind: 'subagent', data: { event: 'subagent.start', subagent_id: 's2', goal: 'Two' } },
+      { kind: 'subagent', data: { event: 'subagent.complete', subagent_id: 's1', status: 'completed' } },
+    ])) as ActivityBlock[];
+    const host = blocks[0]!.items[0] as ToolItem;
+    expect(host.status).toBe('running');
+    const finished = buildLiveBlocks(live([
+      completed('delegate_task'),
+      { kind: 'subagent', data: { event: 'subagent.start', subagent_id: 's1', goal: 'One' } },
+      { kind: 'subagent', data: { event: 'subagent.start', subagent_id: 's2', goal: 'Two' } },
+      { kind: 'subagent', data: { event: 'subagent.complete', subagent_id: 's1', status: 'completed' } },
+      { kind: 'subagent', data: { event: 'subagent.complete', subagent_id: 's2', status: 'failed' } },
+    ])) as ActivityBlock[];
+    expect((finished[0]!.items[0] as ToolItem).status).toBe('done');
+    const failed = buildLiveBlocks(live([
+      completed('delegate_task'),
+      { kind: 'subagent', data: { event: 'subagent.start', subagent_id: 's1', goal: 'One' } },
+      { kind: 'subagent', data: { event: 'subagent.complete', subagent_id: 's1', status: 'failed' } },
+    ])) as ActivityBlock[];
+    expect((failed[0]!.items[0] as ToolItem).status).toBe('error');
+  });
+
   it('renders Codex commentary as prose, the same shape saved history gives the turn', () => {
     const liveBlocks = buildLiveBlocks(live([
       { kind: 'reasoning', text: 'Plan' },

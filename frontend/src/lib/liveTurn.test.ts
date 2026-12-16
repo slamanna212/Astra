@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LiveActivityEvent } from './liveActivity';
 import { deriveLiveStatus, liveStepCounts, type LiveTurn } from './liveTurn';
 import { buildLiveBlocks, type ActivityBlock } from './turnBlocks';
 
@@ -35,6 +36,10 @@ describe('deriveLiveStatus', () => {
 describe('liveStepCounts', () => {
   const running = turn({ userText: null, events: [{ kind: 'tool', data: { event: 'tool.started', name: 'terminal' } }] });
 
+  const subagent = (event: string, id: string, extra: Record<string, unknown> = {}): LiveActivityEvent =>
+    ({ kind: 'subagent', data: { event, subagent_id: id, goal: id, ...extra } });
+  const toolEvent = (event: string, name: string): LiveActivityEvent => ({ kind: 'tool', data: { event, name } });
+
   it('counts only the live steps of a fresh turn', () => {
     expect(liveStepCounts(running)).toEqual({ done: 0, failed: 0, running: 1, total: 1 });
   });
@@ -47,5 +52,37 @@ describe('liveStepCounts', () => {
     const savedTools = saved.items.filter((item) => item.kind === 'tool').length;
     expect(liveStepCounts(running, saved)?.total).toBe(savedTools + 1);
     expect(liveStepCounts(running, saved)?.running).toBe(1);
+  });
+
+  it('counts each subagent as its own step as it completes', () => {
+    const base: LiveActivityEvent[] = [
+      toolEvent('tool.started', 'delegate_task'),
+      subagent('subagent.start', 's1'),
+      subagent('subagent.start', 's2'),
+      subagent('subagent.complete', 's1', { status: 'completed' }),
+    ];
+    expect(liveStepCounts(turn({ events: base }))).toEqual({ done: 1, failed: 0, running: 1, total: 2 });
+    expect(liveStepCounts(turn({ events: [...base, subagent('subagent.complete', 's2', { status: 'completed' })] })))
+      .toEqual({ done: 2, failed: 0, running: 0, total: 2 });
+  });
+
+  it('counts a failed subagent as failed and a non-delegate tool as before', () => {
+    const events: LiveActivityEvent[] = [
+      toolEvent('tool.started', 'terminal'),
+      toolEvent('tool.started', 'delegate_task'),
+      subagent('subagent.start', 's1'),
+      subagent('subagent.complete', 's1', { status: 'failed' }),
+    ];
+    expect(liveStepCounts(turn({ events }))).toEqual({ done: 0, failed: 1, running: 1, total: 2 });
+  });
+
+  it('counts background subagent children even after the host call completed', () => {
+    const base: LiveActivityEvent[] = [
+      toolEvent('tool.completed', 'delegate_task'),
+      subagent('subagent.start', 's1'),
+    ];
+    expect(liveStepCounts(turn({ events: base }))).toEqual({ done: 0, failed: 0, running: 1, total: 1 });
+    expect(liveStepCounts(turn({ events: [...base, subagent('subagent.complete', 's1', { status: 'completed' })] })))
+      .toEqual({ done: 1, failed: 0, running: 0, total: 1 });
   });
 });
