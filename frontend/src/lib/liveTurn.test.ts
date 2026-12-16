@@ -54,6 +54,14 @@ describe('liveStepCounts', () => {
     expect(liveStepCounts(running, saved)?.running).toBe(1);
   });
 
+  it('counts a saved call still awaiting its result as running, as the step card shows it', () => {
+    const pending: ActivityBlock = { kind: 'activity', key: 'saved', items: [{
+      kind: 'tool', key: 'saved-1', name: 'terminal', arguments: null, argumentsTruncated: false, preview: '',
+      status: 'pending', duration: null, result: null, resultTruncated: false, risk: false, timestamp: null, subagents: [],
+    }] };
+    expect(liveStepCounts(running, pending)).toEqual({ done: 0, failed: 0, running: 2, total: 2 });
+  });
+
   it('counts each subagent as its own step as it completes', () => {
     const base: LiveActivityEvent[] = [
       toolEvent('tool.started', 'delegate_task'),

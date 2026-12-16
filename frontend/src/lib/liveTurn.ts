@@ -85,7 +85,9 @@ export function blockStepCounts(blocks: TurnBlock[]): StepCounts | null {
   const tools = blocks.flatMap((block) => block.kind === 'activity'
     ? block.items.filter((item) => item.kind === 'tool') : []);
   if (!tools.length) return null;
-  return countSteps(tools.flatMap((item) => toolStepStates(item)));
+  // Only live turns are counted here, so a saved call still awaiting its result is running, as the
+  // live row's step card shows it (pendingIsRunning).
+  return countSteps(tools.flatMap((item) => toolStepStates(item, true)));
 }
 
 /**
