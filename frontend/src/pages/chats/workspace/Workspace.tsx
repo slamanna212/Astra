@@ -237,7 +237,7 @@ function StandardCard({card,onReference}:{card:Card;onReference:(s:string)=>void
     flush = false;
   } else if (kind === 'incident') {
     body = <IncidentBody rows={rows} selection={selection} />;
-  } else if (kind === 'chart' && series.keys.length) {
+  } else if ((kind === 'chart' || kind === 'comparison') && series.keys.length) {
     aside = <MetricSwitch keys={series.keys} value={metric} onChange={setMetric} />;
     body = <ChartBody rows={rows} metric={metric} onReference={onReference} />;
     flush = false;
@@ -246,8 +246,8 @@ function StandardCard({card,onReference}:{card:Card;onReference:(s:string)=>void
     flush = false;
   } else if (kind === 'review') {
     body = <ReviewBody rows={rows} />;
-  } else if (kind === 'diagram' || kind === 'comparison') {
-    body = <Visual kind={kind} rows={rows} onReference={onReference} />;
+  } else if (kind === 'diagram') {
+    body = <Visual rows={rows} onReference={onReference} />;
     flush = false;
   } else {
     body = <TableBody rows={rows} selection={selection} />;

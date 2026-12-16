@@ -231,6 +231,7 @@ Body per kind. Anything not listed falls back to the table.
 | `tests` | Three 22/600 metrics (passed green / failed / skipped) and a 6px proportional bar. |
 | `incident` / alerts | Severity pill (critical red / warning sand) · alert name · mono detail line. Danger icon tile. |
 | `chart` | Horizontal bars: mono label · 8px bar on `--astra-bg` · value. Teal by default, status colour over threshold. Metric switcher as a SegmentedControl in the header. |
+| `comparison` | With at least one numeric criterion column, charts one criterion at a time exactly like `chart`: horizontal bars (mono label · 8px bar · value), Metric switcher as a SegmentedControl in the header, Reference selection. Without a numeric column, falls back to the table. |
 | `opentodo` | Round checkboxes · title · due/overdue pill. Footer: `Plan selected tasks`. |
 | `home_assistant` | 4-column tiles (`--astra-surface-raised`, radius 8): name 11 dim, state 15/600 (sand = on, green = locked/ok, dim = off), detail 11. |
 | subagents (`SubagentList`) | Rows: status icon · goal + live activity (mono, teal) or summary · mini StepProgress · `Open`. The header shows `1 of 3` and "child reports aren't independently verified". |
