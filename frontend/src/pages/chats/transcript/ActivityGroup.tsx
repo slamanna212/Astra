@@ -3,7 +3,7 @@ import { IconAlertTriangle, IconBulb, IconCheck, IconChevronDown, IconChevronRig
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { ChildSession } from '../../../api/types';
 import { StepBar, StepCount } from '../../../components/ui/StepProgress';
-import type { StepCounts, StepState } from '../../../components/ui/stepCounts';
+import { countSteps, type StepCounts, type StepState } from '../../../components/ui/stepCounts';
 import { useNow } from '../../../hooks/useNow';
 import { useRememberedDisclosure } from '../../../lib/disclosureMemory';
 import {
@@ -14,9 +14,10 @@ import {
   stepName,
   summarizeToolNames,
   toolArgumentPreview,
+  toolCategory,
   toolTitle,
 } from '../../../lib/toolDisplay';
-import { effectiveStatus, type ActivityBlock, type NoticeItem, type ThoughtItem, type ToolItem, type ToolStatus } from '../../../lib/turnBlocks';
+import { effectiveStatus, toolStepStates, type ActivityBlock, type NoticeItem, type ThoughtItem, type ToolItem, type ToolStatus } from '../../../lib/turnBlocks';
 import { ResearchPipeline } from './ResearchPipeline';
 import { ToolResultView } from './ToolResultView';
 import classes from './Transcript.module.css';
@@ -33,8 +34,6 @@ const STATUS_LABEL: Record<ToolStatus, string> = {
   error: 'Failed',
   pending: 'No result',
 };
-
-const STEP_STATE: Record<ToolStatus, StepState> = { running: 'running', done: 'done', error: 'failed', pending: 'pending' };
 
 // Rows already shown once. Virtualization remounts rows as they scroll back into view, and only a
 // row appearing for the first time while the turn runs should animate in.
@@ -95,6 +94,13 @@ export const ToolRow = memo(function ToolRow({
   const full = item.preview || toolArgumentPreview(item.arguments);
   const duration = formatToolDuration(item.duration);
   const runningChildren = item.subagents.filter((agent) => agent.status === 'running').length;
+  const doneChildren = item.subagents.filter((agent) => agent.status === 'done').length;
+  const totalChildren = item.subagents.length;
+  const childAside = runningChildren === totalChildren
+    ? `${runningChildren} running`
+    : doneChildren > 0 && doneChildren < totalChildren
+      ? `${doneChildren} of ${totalChildren} agents`
+      : `${totalChildren} agent${totalChildren === 1 ? '' : 's'}`;
   if (!running) runningSince.delete(item.key);
   return (
     <div className={classes.stepRow} data-status={status} data-opened={open || undefined} data-entering={entering || undefined}>
@@ -113,7 +119,7 @@ export const ToolRow = memo(function ToolRow({
           {target}
           {item.subagents.length > 0 && (
             <span className={classes.stepAside}>
-              {' '}· {runningChildren ? `${runningChildren} running` : `${item.subagents.length} agent${item.subagents.length === 1 ? '' : 's'}`}
+              {' '}· {childAside}
             </span>
           )}
         </span>
@@ -241,13 +247,21 @@ type Row =
   | { kind: 'run'; key: string; items: ToolItem[] }
   | { kind: 'thought'; key: string; item: ThoughtItem };
 
-/** Thoughts and tool calls in order, with consecutive calls to one tool folded into a run. */
+/**
+ * Thoughts and tool calls in order, with consecutive calls to one tool folded into a run.
+ * Command tools (terminal, execute_code, …) never fold: each call keeps its own row so its
+ * target preview (the command) stays readable (DESIGN.md §6.2).
+ */
 function buildRows(block: ActivityBlock): Row[] {
   const rows: Row[] = [];
   for (const item of block.items) {
     if (item.kind === 'notice') continue;
     if (item.kind === 'thought') {
       rows.push({ kind: 'thought', key: item.key, item });
+      continue;
+    }
+    if (toolCategory(item.name) === 'command') {
+      rows.push({ kind: 'tool', key: item.key, item });
       continue;
     }
     const last = rows[rows.length - 1];
@@ -265,15 +279,10 @@ function buildRows(block: ActivityBlock): Row[] {
 /** Step counts for an activity group's tool calls. */
 function groupCounts(block: ActivityBlock, pendingIsRunning: boolean): { counts: StepCounts; states: StepState[]; seconds: number } {
   const tools = block.items.filter((item): item is ToolItem => item.kind === 'tool');
-  const states = tools.map((item) => STEP_STATE[effectiveStatus(item, pendingIsRunning)]);
+  const states = tools.flatMap((item) => toolStepStates(item, pendingIsRunning));
   return {
     states,
-    counts: {
-      done: states.filter((s) => s === 'done').length,
-      running: states.filter((s) => s === 'running').length,
-      failed: states.filter((s) => s === 'failed').length,
-      total: states.length,
-    },
+    counts: countSteps(states),
     seconds: tools.reduce((sum, item) => sum + (item.duration ?? 0), 0),
   };
 }

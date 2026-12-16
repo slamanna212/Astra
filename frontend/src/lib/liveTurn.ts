@@ -1,8 +1,8 @@
 import type { LiveActivityEvent } from './liveActivity';
 import type { Message } from '../api/types';
 import { toolTitle } from './toolDisplay';
-import { buildLiveBlocks, type ActivityBlock, type TurnBlock } from './turnBlocks';
-import type { StepCounts } from '../components/ui/stepCounts';
+import { buildLiveBlocks, toolStepStates, type ActivityBlock, type TurnBlock } from './turnBlocks';
+import { countSteps, type StepCounts } from '../components/ui/stepCounts';
 
 /** Client-side placeholder for the turn currently streaming into the transcript. It exists so the
  * reader sees their own message and the forming answer in the chronological position those rows
@@ -85,9 +85,7 @@ export function blockStepCounts(blocks: TurnBlock[]): StepCounts | null {
   const tools = blocks.flatMap((block) => block.kind === 'activity'
     ? block.items.filter((item) => item.kind === 'tool') : []);
   if (!tools.length) return null;
-  const done = tools.filter((item) => item.status === 'done').length;
-  const failed = tools.filter((item) => item.status === 'error').length;
-  return { done, failed, running: tools.length - done - failed, total: tools.length };
+  return countSteps(tools.flatMap((item) => toolStepStates(item)));
 }
 
 /**

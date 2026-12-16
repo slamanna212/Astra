@@ -168,6 +168,7 @@ Each one is a thin wrapper over Mantine in `frontend/src/components/ui/`. A new 
   - **dock**: pinned above the composer while running, 36px tall, with a chevron that scrolls to the activity. The dock is the only running indicator on the composer.
   - **mini**: 48px bar + `8/11` for list rows (chat list, Task center, Browser cards).
 - The step count can grow. Animate the denominator change with a 120ms fade. Never animate backwards.
+- Delegated subagents count as their own steps (one per child, state from the child's lifecycle); the `delegate_task` wrapper call itself is not counted separately. Completed children stay in the count as done.
 
 ### 5.2 Buttons
 - Per view: one `filled` primary at most, which is usually the context action. `light` for secondary, `subtle` for tertiary, `default` only inside forms.
@@ -190,7 +191,7 @@ Tool activity renders as **one step card per activity group**:
 - Tool rows below the header: a grid of `14px auto minmax(0,1fr) auto` with 10px gaps, padded 8px 14px, separated by a 1px `--astra-divider` top border. Each row is status icon · tool name (13/500, `--astra-text`) · target (mono 11.5, dim, ellipsis) · duration (mono 11, dim).
 - Status lives on the icon only: green check, red ×, teal dot for running. A running row gets a faint teal row fill (`--astra-running-row`), and its duration turns `--astra-primary-text`. A failed row shows the short error word (`forbidden`) in danger colour in place of the duration.
 - The card shows the last 6 rows. Earlier rows collapse into a "+N earlier steps" row.
-- **Repeated tools collapse into runs.** Consecutive calls to the same tool become one row: `read_file ×63 · 14s`, with `· 2 failed` in danger colour if any failed.
+- **Repeated tools collapse into runs.** Consecutive calls to the same tool become one row: `read_file ×63 · 14s`, with `· 2 failed` in danger colour if any failed. Command tools (`toolCategory() === 'command'`: `terminal`, `execute_code`, `bash`, `exec_command`, `process`) are the exception: they never fold, so each command call keeps its own row with its command preview in Standard mode.
 - When a finished saved turn is collapsed, its group is one line: check · `4 steps` · tool names (mono) · total duration · chevron.
 - Activity display (Clean / Standard / Diagnostic) is a `SegmentedControl` in the chat header on desktop and in the Chat options sheet on phone. Settings → Chat sets the default; the header choice is a per-chat override.
   - **Clean**: a single summary line (`11 steps · 1 failed · 12.4s ›`) and the answer.
@@ -231,6 +232,7 @@ Body per kind. Anything not listed falls back to the table.
 | `tests` | Three 22/600 metrics (passed green / failed / skipped) and a 6px proportional bar. |
 | `incident` / alerts | Severity pill (critical red / warning sand) · alert name · mono detail line. Danger icon tile. |
 | `chart` | Horizontal bars: mono label · 8px bar on `--astra-bg` · value. Teal by default, status colour over threshold. Metric switcher as a SegmentedControl in the header. |
+| `comparison` | With at least one numeric criterion column, charts one criterion at a time exactly like `chart`: horizontal bars (mono label · 8px bar · value), Metric switcher as a SegmentedControl in the header, Reference selection. Without a numeric column, falls back to the table. |
 | `opentodo` | Round checkboxes · title · due/overdue pill. Footer: `Plan selected tasks`. |
 | `home_assistant` | 4-column tiles (`--astra-surface-raised`, radius 8): name 11 dim, state 15/600 (sand = on, green = locked/ok, dim = off), detail 11. |
 | subagents (`SubagentList`) | Rows: status icon · goal + live activity (mono, teal) or summary · mini StepProgress · `Open`. The header shows `1 of 3` and "child reports aren't independently verified". |

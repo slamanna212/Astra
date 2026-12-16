@@ -1,4 +1,5 @@
 import type { Message, MessageContentPart } from '../api/types';
+import type { StepState } from '../components/ui/stepCounts';
 import type { LiveActivityEvent } from './liveActivity';
 import type { LiveTurn } from './liveTurn';
 
@@ -70,6 +71,23 @@ export type ActivityBlock = Extract<TurnBlock, { kind: 'activity' }>;
 /** A saved call without a result is still executing while its turn runs. */
 export function effectiveStatus(item: ToolItem, pendingIsRunning: boolean): ToolStatus {
   return item.status === 'pending' && pendingIsRunning ? 'running' : item.status;
+}
+
+const TOOL_STEP_STATE: Record<ToolStatus, StepState> = {
+  running: 'running', done: 'done', error: 'failed', pending: 'pending',
+};
+
+const SUBAGENT_STEP_STATE: Record<SubagentItem['status'], StepState> = {
+  running: 'running', done: 'done', error: 'failed',
+};
+
+/**
+ * Step states for one tool item: a delegate call with children counts each subagent as its own
+ * step (never the wrapper too); a call without children counts itself.
+ */
+export function toolStepStates(item: ToolItem, pendingIsRunning = false): StepState[] {
+  if (item.subagents.length > 0) return item.subagents.map((agent) => SUBAGENT_STEP_STATE[agent.status]);
+  return [TOOL_STEP_STATE[effectiveStatus(item, pendingIsRunning)]];
 }
 
 function parseJson(text: string): unknown {
@@ -335,6 +353,8 @@ export function buildLiveBlocks(turn: LiveTurn): TurnBlock[] {
   const open = new Map<string, ToolItem[]>();
   const lastByName = new Map<string, ToolItem>();
   const subagents = new Map<string, SubagentItem>();
+  const subagentHosts = new Map<string, ToolItem>();
+  const syntheticHosts = new Set<ToolItem>();
   let streamedText = '';
   let lastMeaningful: LiveActivityEvent | null = null;
   // Commentary blocks are finished messages; answer text never merges into one.
@@ -407,17 +427,28 @@ export function buildLiveBlocks(turn: LiveTurn): TurnBlock[] {
         };
         subagents.set(id, item);
         const parent = runningDelegate();
-        if (parent) parent.subagents.push(item);
-        else {
+        if (parent) {
+          parent.subagents.push(item);
+          subagentHosts.set(id, parent);
+        } else {
           // No visible delegate_task call (its start was already saved): show the child on its own.
-          addItem({
+          const host: ToolItem = {
             kind: 'tool', key: `live-s-${index}`, name: 'delegate_task', arguments: { goal: item.goal },
             argumentsTruncated: false, preview: item.goal, status: 'running', duration: null, result: null,
             resultTruncated: false, risk: false, timestamp: null, subagents: [item],
-          });
+          };
+          syntheticHosts.add(host);
+          subagentHosts.set(id, host);
+          addItem(host);
         }
       }
       applySubagentEvent(item, data);
+      const host = subagentHosts.get(id);
+      if (host && syntheticHosts.has(host)) {
+        const children = host.subagents;
+        if (children.some((child) => child.status === 'running')) host.status = 'running';
+        else host.status = children.every((child) => child.status === 'error') ? 'error' : 'done';
+      }
       return;
     }
     if (event.kind === 'tool') {
