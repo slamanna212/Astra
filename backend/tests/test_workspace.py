@@ -2,9 +2,7 @@ import json
 
 import pytest
 
-
 from astra.workspace import present
-
 
 EXAMPLES = {
     "plan": {"Step": "Prepare", "Status": "open"},

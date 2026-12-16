@@ -7,11 +7,17 @@ import binascii
 import hashlib
 import hmac
 import json
+import logging
 import secrets
+import sqlite3
 import threading
 import time
 from collections import deque
+from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 COOKIE_NAME = "astra_session"
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -74,7 +80,13 @@ def parse_password_hash(encoded: str) -> ParsedHash:
 def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R, p: int = SCRYPT_P) -> str:
     salt = secrets.token_bytes(SCRYPT_SALT_BYTES)
     digest = hashlib.scrypt(
-        password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN, maxmem=_maxmem(n, r, p)
+        password.encode("utf-8"),
+        salt=salt,
+        n=n,
+        r=r,
+        p=p,
+        dklen=SCRYPT_DKLEN,
+        maxmem=_maxmem(n, r, p),
     )
     return f"scrypt${n}${r}${p}${_b64e(salt)}${_b64e(digest)}"
 
@@ -113,7 +125,9 @@ def _sign(secret: bytes, payload_b64: str) -> str:
     return _b64e(hmac.new(secret, payload_b64.encode("ascii"), hashlib.sha256).digest())
 
 
-def issue_token(secret: bytes, *, now: float | None = None, ttl: int = SESSION_TTL_SECONDS) -> tuple[str, SessionToken]:
+def issue_token(
+    secret: bytes, *, now: float | None = None, ttl: int = SESSION_TTL_SECONDS
+) -> tuple[str, SessionToken]:
     issued = int(now if now is not None else time.time())
     token = SessionToken(issued_at=issued, expires_at=issued + ttl, nonce=secrets.token_hex(16))
     payload = json.dumps(
@@ -125,7 +139,9 @@ def issue_token(secret: bytes, *, now: float | None = None, ttl: int = SESSION_T
     return f"{payload_b64}.{_sign(secret, payload_b64)}", token
 
 
-def verify_token(secret: bytes, value: str | None, *, now: float | None = None) -> SessionToken | None:
+def verify_token(
+    secret: bytes, value: str | None, *, now: float | None = None
+) -> SessionToken | None:
     """Return the decoded token if the signature is valid and it is not expired, else None."""
     if not value or value.count(".") != 1 or len(value) > 512:
         return None
@@ -146,20 +162,53 @@ def verify_token(secret: bytes, value: str | None, *, now: float | None = None) 
 
 
 class RevokedNonces:
-    """In-memory logout revocation list (pruned at token expiry).
+    """Logout revocation list, pruned at token expiry.
 
-    Stateless cookies cannot be revoked across restarts; rotating ASTRA_SESSION_SECRET
-    invalidates every session.
+    With a ``path`` the list survives restarts: it is loaded once at startup (the auth check
+    stays an in-memory lookup) and each logout is written through to a small SQLite file,
+    created on the first logout. Rotating ASTRA_SESSION_SECRET still invalidates every session.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, path: Path | None = None) -> None:
         self._lock = threading.Lock()
         self._items: dict[str, int] = {}
+        self._path = path
+        if path is not None and path.is_file():
+            try:
+                with closing(sqlite3.connect(path)) as db:
+                    rows = db.execute(
+                        "SELECT nonce, expires_at FROM revoked WHERE expires_at > ?",
+                        (int(time.time()),),
+                    ).fetchall()
+            except sqlite3.Error:
+                log.warning("could not read the logout revocation list; starting empty")
+                rows = []
+            self._items = {str(nonce): int(exp) for nonce, exp in rows}
 
     def revoke(self, token: SessionToken) -> None:
+        """Blocking when persistent (one small SQLite write): call from a worker thread."""
         with self._lock:
             self._prune()
             self._items[token.nonce] = token.expires_at
+            if self._path is not None:
+                self._persist(token)
+
+    def _persist(self, token: SessionToken) -> None:
+        assert self._path is not None
+        try:
+            self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with closing(sqlite3.connect(self._path)) as db, db:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS revoked"
+                    " (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"
+                )
+                db.execute("DELETE FROM revoked WHERE expires_at <= ?", (int(time.time()),))
+                db.execute(
+                    "INSERT OR REPLACE INTO revoked VALUES (?, ?)", (token.nonce, token.expires_at)
+                )
+        except (OSError, sqlite3.Error):
+            # Still revoked in memory; only a restart before expiry would forget it.
+            log.warning("could not persist a logout revocation", exc_info=True)
 
     def is_revoked(self, token: SessionToken) -> bool:
         with self._lock:

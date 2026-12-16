@@ -55,7 +55,7 @@ async def login(body: LoginRequest, request: Request, ctx: Ctx) -> Response:
 async def logout(request: Request, ctx: Ctx) -> Response:
     token = request.scope.get("state", {}).get("session_token")
     if token is not None:
-        ctx.revoked.revoke(token)
+        await anyio.to_thread.run_sync(ctx.revoked.revoke, token)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(
         COOKIE_NAME, path="/", secure=ctx.settings.cookie_secure, httponly=True, samesite="lax"

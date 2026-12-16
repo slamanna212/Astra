@@ -46,7 +46,7 @@ class ProfilePathMiddleware:
         if scope["type"] in {"http", "websocket"}:
             path = scope.get("path", "")
             if path.startswith(PROFILE_PREFIX):
-                name, _, rest = path[len(PROFILE_PREFIX):].partition("/")
+                name, _, rest = path[len(PROFILE_PREFIX) :].partition("/")
                 if name and rest:
                     scope = dict(scope)
                     scope["path"] = f"/api/{rest}"
@@ -124,14 +124,18 @@ class ApiGuardMiddleware:
 
         method: str = scope["method"].upper()
         if method not in SAFE_METHODS and _header(scope, CSRF_HEADER.encode()) != CSRF_VALUE:
-            await JSONResponse({"detail": "CSRF check failed"}, status_code=403)(scope, receive, send)
+            await JSONResponse({"detail": "CSRF check failed"}, status_code=403)(
+                scope, receive, send
+            )
             return
 
         token = self._valid_token(scope)
         scope.setdefault("state", {})["session_token"] = token
 
         if token is None and path not in PUBLIC_API_PATHS:
-            await JSONResponse({"detail": "Not authenticated"}, status_code=401)(scope, receive, send)
+            await JSONResponse({"detail": "Not authenticated"}, status_code=401)(
+                scope, receive, send
+            )
             return
 
         async def send_no_store(message: Message) -> None:
@@ -142,3 +146,39 @@ class ApiGuardMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_no_store)
+
+
+# Baseline headers for every HTTP response (SPA, API, downloads). Astra never frames itself, so
+# framing is refused outright (clickjacking). Headers a route already set win, e.g. the media
+# route's ``Content-Security-Policy: sandbox``.
+SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"same-origin"),
+    (
+        b"content-security-policy",
+        b"frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+    ),
+)
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI (never buffers streaming responses)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {key.lower() for key, _ in headers}
+                headers.extend(item for item in SECURITY_HEADERS if item[0] not in present)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)

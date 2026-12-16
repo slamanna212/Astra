@@ -17,7 +17,11 @@ from astra.completions import CompletionConsumer
 from astra.config import Settings, apply_hermes_src
 from astra.db import StateDB, StateDBUnavailable
 from astra.deps import AppContext, ProfileContexts, close_context
-from astra.middleware import ApiGuardMiddleware, ProfilePathMiddleware
+from astra.middleware import (
+    ApiGuardMiddleware,
+    ProfilePathMiddleware,
+    SecurityHeadersMiddleware,
+)
 from astra.profile_proxy import ProfileProxy
 from astra.research import WORK_POLICY, install_research
 from astra.routes import auth as auth_routes
@@ -169,6 +173,8 @@ def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
     app.add_middleware(ProfileProxy, contexts=contexts)
     app.add_middleware(ProfilePathMiddleware)
     app.add_middleware(ApiGuardMiddleware, secret=settings.session_secret, revoked=ctx.revoked)
+    # Added last, so outermost: 401/403s from the guard and proxied profile responses get it too.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     return app
 

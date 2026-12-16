@@ -130,7 +130,7 @@ def fake_hermes(monkeypatch, base_settings):
         "resolve_runtime_provider",
         lambda: lambda **_kwargs: {"provider": "fake", "base_url": "https://invalid", "api_key": "key"},
     )
-    monkeypatch.setattr(chatmod, "_load_chat_config", lambda _path: {"model": {"default": "fake-model"}})
+    monkeypatch.setattr(chatmod, "load_chat_config", lambda _path: {"model": {"default": "fake-model"}})
 
 
 async def next_named(queue: asyncio.Queue, name: str):
@@ -141,7 +141,7 @@ async def next_named(queue: asyncio.Queue, name: str):
 
 
 @pytest.mark.anyio
-async def test_event_batches_preserve_order_and_reconnect_replay(base_settings, monkeypatch):
+async def test_event_batches_preserve_order_and_reconnect_replay(base_settings):
     manager = ChatManager(base_settings)
     turn = chatmod.Turn("batch-session", "go", None, None)
     manager._turns[turn.session_id] = turn
@@ -151,24 +151,14 @@ async def test_event_batches_preserve_order_and_reconnect_replay(base_settings, 
     manager._emit(turn, "done", {})
     turn.done.set()
 
-    original = chatmod.anyio.to_thread.run_sync
-    release = asyncio.Event()
-    dispatches = 0
-
-    async def dispatch(fn, *args, **kwargs):
-        nonlocal dispatches
-        dispatches += 1
-        if dispatches == 2:
-            await release.wait()
-        return await original(fn, *args, **kwargs)
-
-    monkeypatch.setattr(chatmod.anyio.to_thread, "run_sync", dispatch)
     pump = asyncio.create_task(manager._pump(turn))
     try:
+        # The pump yields after each bounded batch, so this subscriber joins mid-turn: part of
+        # the turn is replayed from ``recent`` and the rest arrives live, with no gap or repeat.
         received = [await asyncio.wait_for(first.get(), 2)]
         second, running = await manager.subscribe(turn.session_id, after_seq=received[0].seq)
         assert running
-        release.set()
+        assert len(turn.recent) < 351
         await asyncio.wait_for(pump, 2)
         while not first.empty():
             received.append(first.get_nowait())
@@ -179,9 +169,7 @@ async def test_event_batches_preserve_order_and_reconnect_replay(base_settings, 
         assert replayed == received[1:]
         assert received[-1].name == "done"
         assert received[:-1] == turn.recent[:-1]
-        assert dispatches < 5
     finally:
-        release.set()
         await pump
         await manager.close()
 
@@ -780,8 +768,8 @@ async def test_interim_commentary_streams_as_its_own_event(base_settings, monkey
     # display.interim_assistant_messages: false clears the callback, as Hermes' own surfaces do.
     manager._wire_agent_callbacks(agent, turn, interim_messages=False)
     assert agent.interim_assistant_callback is None
-    assert chatmod._interim_messages_enabled({"display": {"interim_assistant_messages": "off"}}) is False
-    assert chatmod._interim_messages_enabled({}) is True
+    assert chatmod.interim_messages_enabled({"display": {"interim_assistant_messages": "off"}}) is False
+    assert chatmod.interim_messages_enabled({}) is True
 
     await manager.close()
 
@@ -799,7 +787,7 @@ def test_config_model_aliases_follow_hermes_rules():
         },
         "model_aliases": {"shadowed": {"model": "local-model", "provider": "ollama"}},
     }
-    assert chatmod._config_model_aliases(config) == {
+    assert chatmod.config_model_aliases(config) == {
         "shadowed": ("ollama", "local-model"),
         "ds-flash-or": ("openrouter", "deepseek/deepseek-v4.1-flash"),
         "flash": ("deepseek", "deepseek-v4-flash"),
@@ -818,7 +806,7 @@ async def test_alias_selection_builds_the_agent_on_the_aliased_route(base_settin
     monkeypatch.setattr(chatmod, "resolve_runtime_provider", lambda: resolver)
     monkeypatch.setattr(
         chatmod,
-        "_load_chat_config",
+        "load_chat_config",
         lambda _path: {"model": {"default": "deepseek-v4-flash", "provider": "deepseek",
                                  "aliases": {"ds-flash-or": "openrouter/deepseek/deepseek-v4.1-flash"}}},
     )
@@ -836,7 +824,7 @@ def test_options_list_one_model_under_each_provider_it_runs_on(authed, monkeypat
     session_id = authed.get("/api/sessions", params={"limit": 1}).json()["items"][0]["id"]
     monkeypatch.setattr(
         chat_routes,
-        "_load_chat_config",
+        "load_chat_config",
         lambda _path: {
             "model": {"default": "deepseek-v4.1-flash", "provider": "deepseek",
                       "aliases": {"or-flash": {"provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash"}}},

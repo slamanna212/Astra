@@ -8,7 +8,7 @@ import anyio
 from fastapi import APIRouter, HTTPException
 
 from astra.capability_runtime import Registry, identifier
-from astra.chat import _load_chat_config, _profile_name
+from astra.chat_config import load_chat_config, profile_name
 from astra.deps import AppContext, Ctx
 from astra.sessions import get_session
 from astra.skills_data import list_skills
@@ -17,14 +17,14 @@ router = APIRouter(prefix="/api/capabilities", tags=["capabilities"])
 
 
 def _registry(ctx: AppContext) -> Registry:
-    if _profile_name(ctx.settings.hermes_home):
+    if profile_name(ctx.settings.hermes_home):
         raise HTTPException(404, "Default worker only")
     return vars(ctx).setdefault("_capabilities", Registry(ctx.settings.hermes_home))
 
 
 async def startup(ctx: AppContext):
     registry = _registry(ctx)
-    config = await anyio.to_thread.run_sync(_load_chat_config, ctx.settings.paths.config_yaml)
+    config = await anyio.to_thread.run_sync(load_chat_config, ctx.settings.paths.config_yaml)
     if config.get("mcp_servers"):
         try:
             await anyio.to_thread.run_sync(registry.refresh)
@@ -44,7 +44,7 @@ def _section(config, key):
 
 def _inspect(ctx: AppContext, registry: Registry):
     paths = ctx.settings.paths
-    config = _load_chat_config(paths.config_yaml)
+    config = load_chat_config(paths.config_yaml)
     memory = _section(config, "memory")
     sources = []
     for file, flag in [("USER.md", "user_profile_enabled"), ("MEMORY.md", "memory_enabled")]:
