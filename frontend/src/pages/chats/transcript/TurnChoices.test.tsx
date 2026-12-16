@@ -20,7 +20,7 @@ function message(id: number, overrides: Partial<Message>): Message {
   return {
     id, role: 'assistant', content: null, truncated: false, tool_calls: null, tool_call_id: null, tool_name: null,
     timestamp: 1_700_000_000 + id, token_count: null, finish_reason: null, reasoning: null, display_kind: null,
-    display_metadata: null, effect_disposition: null, active: true, compacted: false, ...overrides,
+    display_metadata: null, effect_disposition: null, commentary: null, active: true, compacted: false, ...overrides,
   };
 }
 const call = (id: string) => ({ id, name: 'present_workspace', arguments: {}, arguments_truncated: false });

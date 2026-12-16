@@ -9,12 +9,14 @@ from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
+
+from astra.wire import WireModel
 
 transport = None
 
 
-class Proposal(BaseModel):
+class Proposal(WireModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     intended: list[str] = Field(default_factory=list, max_length=299)
     deletions: list[str] = Field(default_factory=list, max_length=299)

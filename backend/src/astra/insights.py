@@ -59,13 +59,14 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 from zoneinfo import ZoneInfo
 
 from astra.db import Schema
 from astra.models import (
     InsightsAuxiliaryTask,
     InsightsDailyPoint,
+    InsightsDays,
     InsightsModelUsage,
     InsightsProviderUsage,
     InsightsResponse,
@@ -74,7 +75,8 @@ from astra.models import (
     InsightsTotals,
 )
 
-ALLOWED_DAYS: tuple[str, ...] = ("1", "7", "30", "90", "365", "all")
+# One source of truth with the response model (and so the generated client type).
+ALLOWED_DAYS: tuple[str, ...] = get_args(InsightsDays)
 TOP_SESSIONS_LIMIT = 10
 
 _SESSION_ROW_COLS = (

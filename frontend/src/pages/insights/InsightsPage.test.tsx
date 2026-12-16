@@ -105,6 +105,8 @@ function makeReport(overrides: Partial<InsightsResponse> = {}): InsightsResponse
         estimated_cost_usd: 9.99,
         input_tokens: 500_000,
         output_tokens: 100_000,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
       },
     ],
     ...overrides,

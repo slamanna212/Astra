@@ -16,7 +16,7 @@ const base: Message = {
   reasoning: null,
   display_kind: null,
   display_metadata: null,
-  effect_disposition: null,
+  effect_disposition: null, commentary: null,
   active: true,
   compacted: false,
 };

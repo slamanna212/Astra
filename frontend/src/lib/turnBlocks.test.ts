@@ -20,7 +20,7 @@ function message(id: number, overrides: Partial<Message>): Message {
     reasoning: null,
     display_kind: null,
     display_metadata: null,
-    effect_disposition: null,
+    effect_disposition: null, commentary: null,
     active: true,
     compacted: false,
     ...overrides,

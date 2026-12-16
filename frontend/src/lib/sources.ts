@@ -49,6 +49,6 @@ export function presetFor(sources: readonly string[]): SourcePreset | null {
   return match?.value ?? null;
 }
 
-export function sourceColor(source: string): string {
-  return SOURCE_COLORS[source] ?? 'graphite';
+export function sourceColor(source: string | null): string {
+  return (source && SOURCE_COLORS[source]) || 'graphite';
 }

@@ -1,7 +1,7 @@
 import { Badge, type BadgeProps } from '@mantine/core';
 import { sourceColor } from '../lib/sources';
 
-export function SourceBadge({ source, ...props }: { source: string } & Omit<BadgeProps, 'color'>) {
+export function SourceBadge({ source, ...props }: { source: string | null } & Omit<BadgeProps, 'color'>) {
   return (
     <Badge
       variant="light"

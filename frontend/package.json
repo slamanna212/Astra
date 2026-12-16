@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "gen:api": "cd ../backend && uv run python scripts/export_openapi.py > ../frontend/src/api/generated/openapi.json && cd ../frontend && npx --yes openapi-typescript@7.13.0 src/api/generated/openapi.json -o src/api/generated/schema.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",

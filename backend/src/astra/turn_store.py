@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from astra.wire import WireModel
 
 Operation = Literal["chat", "notification", "compact", "regenerate"]
 Status = Literal["queued", "running", "waiting", "completed", "failed", "cancelled"]
@@ -19,7 +19,7 @@ def _identifier(value: object) -> str | None:
     return value
 
 
-class Identity(BaseModel):
+class Identity(WireModel):
     provider: str | None = None
     model: str | None = None
     requested_model: str | None = None
@@ -63,14 +63,14 @@ class Identity(BaseModel):
         return report
 
 
-class StepCounts(BaseModel):
+class StepCounts(WireModel):
     done: int = 0
     failed: int = 0
     running: int = 0
     total: int = 0
 
 
-class Task(BaseModel):
+class Task(WireModel):
     identity: Identity | None = None
     # Tool steps in this turn and the one running now (None between steps). Older stored rows
     # lack them and validate with the defaults.
@@ -88,7 +88,7 @@ class Task(BaseModel):
     seq: int
 
 
-class Tasks(BaseModel):
+class Tasks(WireModel):
     active: list[Task]
     history: list[Task]
 

@@ -15,12 +15,13 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from astra import connected, files
 from astra import delivery_review as gh
 from astra.db import session_titles
 from astra.deps import Ctx
+from astra.wire import WireModel
 
 router = APIRouter(prefix="/api/deliverables", tags=["deliverables"])
 Link = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,159}$")]
@@ -28,7 +29,7 @@ LIMIT = 256 * 1024
 REVIEW_TTL = 900  # seconds a loaded diff can be approved or sent back
 
 
-class Snapshot(BaseModel):
+class Snapshot(WireModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(max_length=1024)
     session: Link | None = None
@@ -110,13 +111,13 @@ def research_history(ctx: Ctx, task: Link):
 Note = Annotated[str, Field(max_length=300, pattern=r"\S")]
 
 
-class Elimination(BaseModel):
+class Elimination(WireModel):
     option: Note
     reason: Note
     source: str = Field(default="", max_length=32)
 
 
-class ResearchNotes(BaseModel):
+class ResearchNotes(WireModel):
     constraints: list[Note] = Field(max_length=20)
     eliminated: list[Elimination] = Field(max_length=20)
 
@@ -290,7 +291,7 @@ def download(ctx: Ctx, item: str):
     )
 
 
-class Decision(BaseModel):
+class Decision(WireModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern="^[a-f0-9]{32}$")
     sha: str = Field(pattern="^[a-f0-9]{40}$")

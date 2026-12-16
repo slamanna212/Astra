@@ -14,6 +14,7 @@ import type {
   SkillSummary,
   ToolCall,
 } from '../../api/types';
+import { insightsTopSession, sessionDetail } from '../../test/wire';
 
 export const NOW = Math.floor(Date.now() / 1000);
 const MIN = 60;
@@ -37,11 +38,10 @@ export const BOTS: ProfileDetail[] = [
 
 // ---- Sessions ---------------------------------------------------------------
 
-const session = (id: string, title: string, ago: number, extra: Partial<SessionDetail> = {}): SessionDetail => ({
-  id, title, display_name: null, source: 'webui', model: 'gpt-5.2', started_at: NOW - ago - HOUR, last_activity_at: NOW - ago,
-  ended_at: null, message_count: 12, tool_call_count: 8, input_tokens: 182_000, output_tokens: 9_400, estimated_cost_usd: 0.42,
-  pinned: false, archived: false, hidden: false, parent_session_id: null, last_activity_description: null,
-  context_length: 272_000, last_prompt_tokens: 61_000, context_tokens: 61_000, context_tokens_estimated: false, ...extra,
+const session = (id: string, title: string, ago: number, extra: Partial<SessionDetail> = {}): SessionDetail => sessionDetail({
+  id, title, model: 'gpt-5.2', started_at: NOW - ago - HOUR, last_activity_at: NOW - ago,
+  message_count: 12, tool_call_count: 8, input_tokens: 182_000, output_tokens: 9_400, estimated_cost_usd: 0.42,
+  context_length: 272_000, last_prompt_tokens: 61_000, context_tokens: 61_000, ...extra,
 });
 
 export const SESSIONS: SessionDetail[] = [
@@ -77,7 +77,7 @@ export function message(sessionId: string, role: string, content: string, extra:
   return {
     id: nextId++, role, content, truncated: false, tool_calls: null, tool_call_id: null, tool_name: null,
     timestamp: (SESSIONS.find((s) => s.id === sessionId)?.last_activity_at ?? NOW) - 60, token_count: null,
-    finish_reason: null, reasoning: null, display_kind: null, display_metadata: null, effect_disposition: null,
+    finish_reason: null, reasoning: null, display_kind: null, display_metadata: null, effect_disposition: null, commentary: null,
     active: true, compacted: false, ...extra,
   };
 }
@@ -308,7 +308,7 @@ export function insights(): InsightsResponse {
       { source: 'discord', sessions: 10, messages: 340, tool_calls: 122, input_tokens: 400_000, output_tokens: 40_000, estimated_cost_usd: 2.3 },
     ],
     auxiliary: [{ task: 'title', sessions: 96, api_calls: 96, input_tokens: 90_000, output_tokens: 4_000, reasoning_tokens: 0, estimated_cost_usd: 0.2, actual_cost_usd: 0.2 }],
-    top_sessions: SESSIONS.slice(0, 5).map((s) => ({ id: s.id, title: s.title, display_name: null, source: s.source, model: s.model, started_at: s.started_at, estimated_cost_usd: s.estimated_cost_usd, input_tokens: s.input_tokens, output_tokens: s.output_tokens })),
+    top_sessions: SESSIONS.slice(0, 5).map((s) => insightsTopSession({ id: s.id, title: s.title, display_name: null, source: s.source, model: s.model, started_at: s.started_at, estimated_cost_usd: s.estimated_cost_usd, input_tokens: s.input_tokens, output_tokens: s.output_tokens })),
   };
 }
 

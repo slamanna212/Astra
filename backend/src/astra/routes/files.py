@@ -138,9 +138,9 @@ def _escape_filename(name: str) -> str:
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_file(
     ctx: Ctx,
+    file: Annotated[UploadFile, File()],
     directory: Annotated[str, Form()] = "",
     overwrite: Annotated[bool, Form()] = False,
-    file: Annotated[UploadFile, File()] = ...,
 ) -> FileUploadResponse:
     root = ctx.settings.workspace_dir
     max_bytes = ctx.settings.upload_max_bytes

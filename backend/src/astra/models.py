@@ -1,31 +1,37 @@
 """Pydantic response/request models."""
-
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
+
+from astra.turn_store import Operation
+from astra.wire import WireModel
+
+InsightsDays = Literal["1", "7", "30", "90", "365", "all"]
+ProfileRole = Literal["worker", "orchestrator"]
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(WireModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
-class AuthMe(BaseModel):
-    authenticated: bool
+class AuthMe(WireModel):
+    # Only ever true: an unauthenticated request is answered 401 by the API guard.
+    authenticated: Literal[True]
 
 
-class StateDBHealth(BaseModel):
+class StateDBHealth(WireModel):
     ok: bool
 
 
-class Health(BaseModel):
+class Health(WireModel):
     status: str
     version: str
     state_db: StateDBHealth
 
 
-class Status(BaseModel):
+class Status(WireModel):
     version: str
     hermes_home_exists: bool
     state_db_ok: bool
@@ -35,7 +41,7 @@ class Status(BaseModel):
     hermes_importable: bool
 
 
-class SessionSummary(BaseModel):
+class SessionSummary(WireModel):
     id: str
     title: str | None = None
     display_name: str | None = None
@@ -87,27 +93,27 @@ class SessionDetail(SessionSummary):
     context_tokens_estimated: bool = True
 
 
-class SessionPage(BaseModel):
+class SessionPage(WireModel):
     items: list[SessionSummary]
     next_cursor: str | None
 
 
-class SessionCount(BaseModel):
+class SessionCount(WireModel):
     count: int
 
 
-class SessionCreateRequest(BaseModel):
+class SessionCreateRequest(WireModel):
     title: str | None = Field(default=None, max_length=512)
     model: str | None = Field(default=None, max_length=512)
 
 
-class SessionForkRequest(BaseModel):
+class SessionForkRequest(WireModel):
     model_config = {"extra": "forbid"}
 
     message_id: int = Field(ge=1)
 
 
-class SessionUpdateRequest(BaseModel):
+class SessionUpdateRequest(WireModel):
     model_config = {"extra": "forbid"}
 
     title: str | None = Field(default=None, max_length=512)
@@ -133,7 +139,7 @@ class SessionUpdateRequest(BaseModel):
 #   (a single column) cannot represent.
 
 
-class InsightsTotals(BaseModel):
+class InsightsTotals(WireModel):
     sessions: int
     messages: int
     api_calls: int
@@ -152,7 +158,7 @@ class InsightsTotals(BaseModel):
     auxiliary_output_tokens: int
 
 
-class InsightsDailyPoint(BaseModel):
+class InsightsDailyPoint(WireModel):
     date: str
     sessions: int
     input_tokens: int
@@ -163,7 +169,7 @@ class InsightsDailyPoint(BaseModel):
     estimated_cost_usd: float
 
 
-class InsightsModelUsage(BaseModel):
+class InsightsModelUsage(WireModel):
     model: str
     sessions: int
     api_calls: int
@@ -176,7 +182,7 @@ class InsightsModelUsage(BaseModel):
     actual_cost_usd: float
 
 
-class InsightsProviderUsage(BaseModel):
+class InsightsProviderUsage(WireModel):
     provider: str
     sessions: int
     api_calls: int
@@ -189,7 +195,7 @@ class InsightsProviderUsage(BaseModel):
     actual_cost_usd: float
 
 
-class InsightsSourceUsage(BaseModel):
+class InsightsSourceUsage(WireModel):
     source: str
     sessions: int
     messages: int
@@ -199,7 +205,7 @@ class InsightsSourceUsage(BaseModel):
     estimated_cost_usd: float
 
 
-class InsightsAuxiliaryTask(BaseModel):
+class InsightsAuxiliaryTask(WireModel):
     task: str
     sessions: int
     api_calls: int
@@ -210,7 +216,7 @@ class InsightsAuxiliaryTask(BaseModel):
     actual_cost_usd: float
 
 
-class InsightsTopSession(BaseModel):
+class InsightsTopSession(WireModel):
     id: str
     title: str | None = None
     display_name: str | None = None
@@ -224,8 +230,8 @@ class InsightsTopSession(BaseModel):
     cache_write_tokens: int = 0
 
 
-class InsightsResponse(BaseModel):
-    days: str
+class InsightsResponse(WireModel):
+    days: InsightsDays
     tz: str
     range_start: float | None
     range_end: float
@@ -242,7 +248,7 @@ class InsightsResponse(BaseModel):
 # See astra/files.py for the security model (deny-wall, anchored/symlink-refusing opens).
 
 
-class FileEntryModel(BaseModel):
+class FileEntryModel(WireModel):
     name: str
     path: str
     is_dir: bool
@@ -252,13 +258,13 @@ class FileEntryModel(BaseModel):
     mime: str | None = None
 
 
-class FileListing(BaseModel):
+class FileListing(WireModel):
     path: str
     entries: list[FileEntryModel]
     truncated: bool
 
 
-class FileMetaModel(BaseModel):
+class FileMetaModel(WireModel):
     path: str
     name: str
     size: int
@@ -266,7 +272,7 @@ class FileMetaModel(BaseModel):
     mime: str | None = None
 
 
-class FileContent(BaseModel):
+class FileContent(WireModel):
     meta: FileMetaModel
     content: str | None = None
     truncated: bool = False
@@ -274,12 +280,12 @@ class FileContent(BaseModel):
     reason: str | None = None
 
 
-class FileUploadResponse(BaseModel):
+class FileUploadResponse(WireModel):
     path: str
     size: int
 
 
-class GitStatusModel(BaseModel):
+class GitStatusModel(WireModel):
     """Branch/dirty badge for the Files header. ``repo`` is false outside any git repository."""
 
     repo: bool
@@ -295,7 +301,7 @@ class GitStatusModel(BaseModel):
     dirty: bool = False
 
 
-class TerminalInfo(BaseModel):
+class TerminalInfo(WireModel):
     enabled: bool
 
 
@@ -303,7 +309,7 @@ class TerminalInfo(BaseModel):
 # See astra/logs.py: exactly 3 allowlisted files, tail-only, byte-capped.
 
 
-class LogEntryModel(BaseModel):
+class LogEntryModel(WireModel):
     raw: str
     timestamp: str | None = None
     level: str | None = None
@@ -312,7 +318,7 @@ class LogEntryModel(BaseModel):
     message: str | None = None
 
 
-class LogTailResponse(BaseModel):
+class LogTailResponse(WireModel):
     file: str
     lines: list[LogEntryModel]
     truncated: bool
@@ -325,14 +331,14 @@ class LogTailResponse(BaseModel):
 # hermes_state.py's own `get_messages`).
 
 
-class ToolCallOut(BaseModel):
+class ToolCallOut(WireModel):
     id: str
     name: str | None = None
     arguments: Any = None
     arguments_truncated: bool = False
 
 
-class Message(BaseModel):
+class Message(WireModel):
     id: int
     role: str
     content: Any = None
@@ -353,7 +359,7 @@ class Message(BaseModel):
     compacted: bool = False
 
 
-class MessagePage(BaseModel):
+class MessagePage(WireModel):
     items: list[Message]
     has_older: bool
     has_newer: bool
@@ -365,7 +371,7 @@ class MessagePage(BaseModel):
 # See astra/search.py for FTS5 sanitization and the fts-vs-trigram decision.
 
 
-class SearchHit(BaseModel):
+class SearchHit(WireModel):
     session_id: str
     session_title: str | None = None
     source: str | None = None
@@ -375,12 +381,12 @@ class SearchHit(BaseModel):
     snippet: str
 
 
-class SearchPage(BaseModel):
+class SearchPage(WireModel):
     items: list[SearchHit]
     next_cursor: str | None
 
 
-class ChildSession(BaseModel):
+class ChildSession(WireModel):
     id: str
     title: str | None = None
     display_name: str | None = None
@@ -389,14 +395,14 @@ class ChildSession(BaseModel):
     message_count: int | None = None
 
 
-class ChildSessionsResponse(BaseModel):
+class ChildSessionsResponse(WireModel):
     items: list[ChildSession]
 
 
 # -- Chat -----------------------------------------------------------------
 
 
-class ChatSendRequest(BaseModel):
+class ChatSendRequest(WireModel):
     resume_token: str | None = Field(default=None, min_length=1, max_length=64)
     reconciled: bool = Field(default=False, strict=True)
     message: str = Field(min_length=1, max_length=200_000)
@@ -408,13 +414,13 @@ class ChatSendRequest(BaseModel):
     )
 
 
-class ChatCompactRequest(BaseModel):
+class ChatCompactRequest(WireModel):
     focus_topic: str | None = Field(default=None, max_length=500)
     model: str | None = Field(default=None, max_length=512)
     provider: str | None = Field(default=None, max_length=128)
 
 
-class ChatRegenerateRequest(BaseModel):
+class ChatRegenerateRequest(WireModel):
     model_config = {"extra": "forbid"}
 
     message_id: int = Field(ge=1)
@@ -426,46 +432,46 @@ class ChatRegenerateRequest(BaseModel):
     )
 
 
-class ChatSteerRequest(BaseModel):
+class ChatSteerRequest(WireModel):
     text: str = Field(min_length=1, max_length=100_000)
 
 
-class ChatAnswerRequest(BaseModel):
+class ChatAnswerRequest(WireModel):
     question_id: int = Field(ge=1)
     answer: str = Field(max_length=100_000)
 
 
-class ChatApprovalRequest(BaseModel):
+class ChatApprovalRequest(WireModel):
     request_id: str = Field(min_length=1, max_length=256)
     choice: str = Field(pattern="^(once|session|always|deny)$")
     reason: str | None = Field(default=None, max_length=10_000)
 
 
-class ChatTurnStarted(BaseModel):
+class ChatTurnStarted(WireModel):
     running: bool = True
 
 
-class ChatState(BaseModel):
+class ChatState(WireModel):
     running: bool
     recovery_available: bool = False
 
 
-class ChatActiveTurn(BaseModel):
+class ChatActiveTurn(WireModel):
     session_id: str
-    operation: str
+    operation: Operation
     waiting: bool
 
 
-class ChatActive(BaseModel):
+class ChatActive(WireModel):
     turns: list[ChatActiveTurn]
 
 
-class ChatModelOption(BaseModel):
+class ChatModelOption(WireModel):
     name: str
     provider: str | None = None
 
 
-class ChatOptions(BaseModel):
+class ChatOptions(WireModel):
     default_model: str | None = None
     default_provider: str | None = None
     # Model/provider this session last ran a main-loop turn on (falls back to its first route).
@@ -483,14 +489,14 @@ class ChatOptions(BaseModel):
 # has a typed contract for the common case.
 
 
-class CronRepeat(BaseModel):
+class CronRepeat(WireModel):
     model_config = {"extra": "allow"}
 
     times: int | None = None
     completed: int | None = None
 
 
-class CronOrigin(BaseModel):
+class CronOrigin(WireModel):
     model_config = {"extra": "allow"}
 
     platform: str | None = None
@@ -500,7 +506,7 @@ class CronOrigin(BaseModel):
     user_id: str | None = None
 
 
-class CronJob(BaseModel):
+class CronJob(WireModel):
     model_config = {"extra": "allow"}
 
     id: str
@@ -554,11 +560,11 @@ class CronJob(BaseModel):
         return [] if v is None else v
 
 
-class CronJobPage(BaseModel):
+class CronJobPage(WireModel):
     items: list[CronJob]
 
 
-class CronCreateRequest(BaseModel):
+class CronCreateRequest(WireModel):
     """The supported Hermes create_job fields. Advanced values pass through unchanged."""
     model_config = {"extra": "forbid"}
 
@@ -584,29 +590,29 @@ class CronCreateRequest(BaseModel):
     reasoning_effort: str | None = Field(default=None, max_length=64)
 
 
-class CronUpdateRequest(BaseModel):
+class CronUpdateRequest(WireModel):
     """Hermes validates and normalizes mutable fields; immutable keys are rejected there."""
     model_config = {"extra": "allow"}
 
 
-class CronPauseRequest(BaseModel):
+class CronPauseRequest(WireModel):
     reason: str | None = Field(default=None, max_length=1024)
 
 
-class CronOutputRun(BaseModel):
+class CronOutputRun(WireModel):
     filename: str
     timestamp: str | None = None
     size_bytes: int
     mtime: float
 
 
-class CronOutputPage(BaseModel):
+class CronOutputPage(WireModel):
     items: list[CronOutputRun]
     next_cursor: str | None = None
     executions: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class CronOutputContent(BaseModel):
+class CronOutputContent(WireModel):
     filename: str
     content: str
     truncated: bool = False
@@ -616,7 +622,7 @@ class CronOutputContent(BaseModel):
 # See astra/skills_data.py. Scope is $HERMES_HOME/skills only.
 
 
-class SkillSummaryModel(BaseModel):
+class SkillSummaryModel(WireModel):
     name: str
     category: str | None = None
     description: str
@@ -626,12 +632,12 @@ class SkillSummaryModel(BaseModel):
     file_is_symlink: bool
 
 
-class SkillListResponse(BaseModel):
+class SkillListResponse(WireModel):
     items: list[SkillSummaryModel]
     categories: list[str]
 
 
-class SkillDetailModel(BaseModel):
+class SkillDetailModel(WireModel):
     name: str
     category: str | None = None
     description: str
@@ -644,32 +650,32 @@ class SkillDetailModel(BaseModel):
     files: list[str]
 
 
-class SkillWriteRequest(BaseModel):
+class SkillWriteRequest(WireModel):
     content: str = Field(max_length=1_000_000)
 
 
-class SkillToggleRequest(BaseModel):
+class SkillToggleRequest(WireModel):
     enabled: bool
 
 
-class MemoryFilesResponse(BaseModel):
+class MemoryFilesResponse(WireModel):
     files: dict[str, str]
 
 
-class MemoryWriteRequest(BaseModel):
+class MemoryWriteRequest(WireModel):
     content: str = Field(max_length=1_000_000)
 
 
 # -- Profiles / Bots ---------------------------------------------------------
 
 
-class ProfileModel(BaseModel):
+class ProfileModel(WireModel):
     """One roster row. ``avatar_url`` is a gateway path, fetched with the session cookie."""
 
     name: str
     title: str
     description: str = ""
-    role: str | None = None
+    role: ProfileRole | None = None
     avatar_url: str | None = None
     has_avatar: bool = False
     model: str | None = None
@@ -691,11 +697,11 @@ class ProfileDetail(ProfileModel):
     soul: str = ""
 
 
-class ProfileList(BaseModel):
+class ProfileList(WireModel):
     profiles: list[ProfileModel]
 
 
-class ProfileCreateRequest(BaseModel):
+class ProfileCreateRequest(WireModel):
     model_config = {"extra": "forbid"}
 
     name: str = Field(min_length=1, max_length=64)
@@ -707,7 +713,7 @@ class ProfileCreateRequest(BaseModel):
     provider: str | None = Field(default=None, max_length=100)
 
 
-class ProfileUpdateRequest(BaseModel):
+class ProfileUpdateRequest(WireModel):
     model_config = {"extra": "forbid"}
 
     title: str | None = Field(default=None, max_length=80)
@@ -721,31 +727,37 @@ class ProfileUpdateRequest(BaseModel):
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
-class ProfileDuplicateRequest(BaseModel):
+class ProfileDuplicateRequest(WireModel):
     model_config = {"extra": "forbid"}
 
     name: str = Field(min_length=1, max_length=64)
     title: str | None = Field(default=None, max_length=80)
 
 
-class ProfileModelOptions(BaseModel):
+class ProfileModelAlias(WireModel):
+    name: str
+    model: str
+    provider: str | None = None
+
+
+class ProfileModelOptions(WireModel):
     model: str | None = None
     provider: str | None = None
-    aliases: list[dict[str, Any]] = Field(default_factory=list)
+    aliases: list[ProfileModelAlias] = Field(default_factory=list)
     providers: list[str] = Field(default_factory=list)
 
 
-class BotChatResponse(BaseModel):
+class BotChatResponse(WireModel):
     session_id: str
     created: bool = False
 
 
-class InternalBotChat(BaseModel):
+class InternalBotChat(WireModel):
     session_id: str
     created: bool = False
 
 
-class InternalStatus(BaseModel):
+class InternalStatus(WireModel):
     profile: str
     hermes_home: str
     running: list[str] = Field(default_factory=list)

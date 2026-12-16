@@ -1,7 +1,10 @@
 import { apiFetch, buildUrl } from './client';
+import type { components } from './generated/schema';
+
+type Schemas = components['schemas'];
 
 export type ChatStreamEvent =
-  | { type: 'state' | 'started'; running: boolean; recovery_available?: boolean; operation?: 'chat' | 'compact' | 'regenerate' }
+  | { type: 'state' | 'started'; running: boolean; recovery_available?: boolean; operation?: ChatActiveTurn['operation'] }
   | { type: 'delta'; text: string; tps?: number }
   | { type: 'reasoning'; text: string; tps?: number }
   /** A complete mid-turn narration message (Codex commentary) that did not stream as `delta`. */
@@ -28,19 +31,9 @@ export type ChatStreamEvent =
     }
   | { type: 'done' | 'cancel' | 'error'; message?: string; error_type?: string; recovery_available?: boolean; late_steer?: string | null; tps?: number; output_tokens?: number };
 
-export interface ChatModelOption {
-  name: string;
-  provider: string | null;
-}
+export type ChatModelOption = Schemas['ChatModelOption'];
 
-export interface ChatOptions {
-  default_model: string | null;
-  default_provider: string | null;
-  session_model: string | null;
-  session_provider: string | null;
-  models: ChatModelOption[];
-  providers: string[];
-}
+export type ChatOptions = Schemas['ChatOptions'];
 
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
@@ -94,12 +87,7 @@ export function approveChat(sessionId: string, requestId: string, choice: 'once'
   });
 }
 
-export interface ChatActiveTurn {
-  session_id: string;
-  operation: 'chat' | 'compact' | 'regenerate';
-  /** Blocked on the user: a clarify question or a pending approval. */
-  waiting: boolean;
-}
+export type ChatActiveTurn = Schemas['ChatActiveTurn'];
 
 /** Turns this Astra process is running right now (in-memory, no DB read). */
 export function getActiveTurns(signal?: AbortSignal) {
