@@ -1,4 +1,4 @@
-"""Usage/token/cost aggregation over ``state.db`` (BUILD-SPEC §4.5, §5.7).
+"""Usage/token/cost aggregation over ``state.db``.
 
 Everything here reads only ``sessions`` and ``session_model_usage`` — never messages content,
 never a JSON index. Two tables answer every question this module asks (verified against the real
@@ -40,7 +40,7 @@ Semantics decisions (evidence in the Phase 1 handoff report, summarized here for
    past 7 days), and ``session_model_usage`` only carries ``first_seen``/``last_seen`` per
    (session, model, task) — not a per-call timestamp we could bucket by. Message-level timestamps
    would let us bucket exactly, but that means scanning conversation content to render a chart,
-   which is exactly what BUILD-SPEC §6.2 forbids. We bucket a session's *entire* window by the
+   which a chart must never do. We bucket a session's *entire* window by the
    calendar day of ``sessions.started_at`` in the caller's timezone — one bucket per session, no
    splitting. Given the row counts involved (hundreds, see bench_insights.py), all matching
    sessions are fetched once and bucketed in Python via ``zoneinfo`` (correct across DST; SQLite

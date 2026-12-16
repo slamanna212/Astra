@@ -1,7 +1,7 @@
 import { Center, Text } from '@mantine/core';
 import type { Message } from '../../../api/types';
 
-/** Non-conversation rows Hermes preserves for id reconciliation (BUILD-SPEC §4.4/§4.6) — shown as
+/** Non-conversation rows Hermes preserves for id reconciliation — shown as
  * a subtle centered notice rather than a chat bubble. A background-completion row carries the
  * compact title in `display_metadata.display_text`; its `content` is the full model notification. */
 export function DisplayKindNotice({ message }: { message: Message }) {

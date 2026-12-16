@@ -1,4 +1,4 @@
-"""Tail the three allowlisted Hermes logs (BUILD-SPEC §4.5, §5.8, §10).
+"""Tail the three allowlisted Hermes logs.
 
 **The allowlist is exactly three files**: ``agent.log``, ``errors.log``, ``gateway.log`` under
 ``$HERMES_HOME/logs``. Anything else — a rotated file (``agent.log.1``), a traversal attempt, an

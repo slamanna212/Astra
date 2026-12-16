@@ -108,7 +108,7 @@ def test_cron_and_skills_reads_never_mutate_hermes_home(cron_client: TestClient,
     assert before == after, "a read-only endpoint mutated HERMES_HOME"
 
 
-# ── cron: fields, §4.5 receipts ──────────────────────────────────────────────
+# ── cron: required fields ──────────────────────────────────────────────
 
 
 def _by_name(jobs: list[dict[str, Any]], name: str) -> dict[str, Any]:

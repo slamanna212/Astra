@@ -478,7 +478,7 @@ class ChatOptions(BaseModel):
 # -- Cron ----------------------------------------------------------------
 # See astra/cron_data.py + astra/hermes_bridge.py for the side-effect-avoidance rationale.
 # `extra="allow"` on CronJob: jobs.json can carry fields a Hermes upgrade adds/removes
-# (BUILD-SPEC §4.3's "guard every optional kwarg" philosophy, applied to data too) — every
+# (the "guard every optional kwarg" rule, applied to data too) — every
 # field actually seen in the example fleet is still declared explicitly below so the frontend
 # has a typed contract for the common case.
 
@@ -532,7 +532,7 @@ class CronJob(BaseModel):
     monitor_state: dict[str, Any] | None = None
     no_agent: bool = False
     context_from: list[str] | None = None
-    attach_to_session: bool | None = None  # "continuity" (BUILD-SPEC §4.5)
+    attach_to_session: bool | None = None  # "continuity"
     workdir: str | None = None
 
     model: str | None = None
@@ -613,7 +613,7 @@ class CronOutputContent(BaseModel):
 
 
 # -- Skills ----------------------------------------------------------------
-# See astra/skills_data.py. Scope is $HERMES_HOME/skills only (BUILD-SPEC §4.5).
+# See astra/skills_data.py. Scope is $HERMES_HOME/skills only.
 
 
 class SkillSummaryModel(BaseModel):

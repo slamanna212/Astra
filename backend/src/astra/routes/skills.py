@@ -1,4 +1,4 @@
-"""Skills: read-only listing + detail over $HERMES_HOME/skills (BUILD-SPEC §4.5). Writes
+"""Skills: read-only listing + detail over $HERMES_HOME/skills. Writes
 are Phase 3. See astra/skills_data.py for the guards reproduced from the legacy reference."""
 
 from __future__ import annotations

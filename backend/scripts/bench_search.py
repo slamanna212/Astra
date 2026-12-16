@@ -3,9 +3,9 @@
     uv run python scripts/bench_search.py ../exampledata/hermes-home [--iterations 50]
 
 Reports p50/p95 for the raw ``search_messages()`` call (pooled read-only connection, no HTTP/auth
-overhead) across several representative queries, including the two words the BUILD-SPEC's own
-§0 measurement used ("hermes") and the most common word in English ("the") — the worst case for a
-non-selective FTS5 MATCH. Acceptance: p95 well under 1000 ms for every query (§4.5).
+overhead) across several representative queries, including the word the original
+measurement used ("hermes") and the most common word in English ("the") — the worst case for a
+non-selective FTS5 MATCH. Acceptance: p95 well under 1000 ms for every query.
 """
 
 from __future__ import annotations

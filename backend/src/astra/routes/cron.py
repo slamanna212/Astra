@@ -1,4 +1,4 @@
-"""Scheduled tasks: read-only endpoints (BUILD-SPEC §4.5, §5.4). Writes are Phase 3.
+"""Scheduled tasks: read-only endpoints. Writes are Phase 3.
 
 See astra/cron_data.py + astra/hermes_bridge.py for why these never call
 cron.jobs.load_jobs()/list_jobs()/get_job() or cron.executions.list_executions() directly.

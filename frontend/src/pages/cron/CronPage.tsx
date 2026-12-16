@@ -9,8 +9,8 @@ import { CronList } from './CronList';
 import { SplitPage } from '../../components/ui';
 
 /**
- * Scheduled tasks: master-detail layout, live-updated via `/api/cron/events` SSE (BUILD-SPEC
- * §5.4 "live updates pushed from the server, not polled"). The stream only ever carries a
+ * Scheduled tasks: master-detail layout, live-updated via `/api/cron/events` SSE (live updates
+ * are pushed from the server, not polled). The stream only ever carries a
  * change signal (`jobs-changed`) — the payload itself is refetched through TanStack Query so a
  * single source of truth (the query cache) backs both the list and detail panes.
  */

@@ -1,4 +1,4 @@
-"""Change-signal broadcaster for ``cron/jobs.json`` (BUILD-SPEC §6.5: push, not poll).
+"""Change-signal broadcaster for ``cron/jobs.json`` (push, not poll).
 
 One shared background task does a cheap ``stat()`` on an interval and fans a "jobs-changed"
 event out to every subscribed browser only when the file's (mtime_ns, size) actually changes —

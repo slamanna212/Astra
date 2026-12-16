@@ -22,7 +22,7 @@ subset of ``active=0``), ``observed`` is always 0 (unused by this Hermes build).
 ``display_kind`` rows (session notices such as "auto_continue" or "hidden") are ordinary
 ``active=1`` rows in the real data, so no special-casing is needed to preserve them — they pass
 through the same filter and are flagged via the ``display_kind``/``display_metadata`` fields for
-the frontend to render as subtle notices instead of chat bubbles (BUILD-SPEC §4.6).
+the frontend to render as subtle notices instead of chat bubbles.
 
 Ordering is by ``id`` (AUTOINCREMENT insertion order), not ``timestamp`` — Hermes' own comment
 notes a WSL2 clock-regression rationale for this, and ``idx_messages_session_id (session_id, id)``

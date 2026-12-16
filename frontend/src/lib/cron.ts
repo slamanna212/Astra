@@ -1,4 +1,4 @@
-/** Formatting helpers for the Scheduled tasks (cron) screens. See BUILD-SPEC §4.5, §5.4. */
+/** Formatting helpers for the Scheduled tasks (cron) screens. */
 
 import type { CronJob } from '../api/types';
 

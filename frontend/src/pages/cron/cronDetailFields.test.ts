@@ -4,7 +4,7 @@ import { CRON_DETAIL_GROUPS, REQUIRED_SPEC_FIELDS } from './cronDetailFields';
 describe('CRON_DETAIL_GROUPS', () => {
   const allTokens = CRON_DETAIL_GROUPS.flatMap((g) => g.fields.flatMap((f) => [f.key, ...(f.aliases ?? [])]));
 
-  it.each(REQUIRED_SPEC_FIELDS)('includes the §4.5 field %s', (field) => {
+  it.each(REQUIRED_SPEC_FIELDS)('includes the required field %s', (field) => {
     expect(allTokens).toContain(field);
   });
 

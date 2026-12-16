@@ -1,6 +1,6 @@
 # Astra backend
 
-FastAPI service (Python 3.12, `uv`) that reads Hermes' `state.db` directly. See `../BUILD-SPEC.md`.
+FastAPI service (Python 3.12, `uv`) that reads Hermes' `state.db` directly. See `../CLAUDE.md` for the rules.
 
 ## Run (dev)
 

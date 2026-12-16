@@ -358,10 +358,9 @@ export interface LogTailResponse {
 }
 
 // -- Cron / Scheduled tasks --------------------------------------------------
-// Read-only in Phase 1 (writes are Phase 3) — see BUILD-SPEC §4.5, §5.4 and
-// backend/src/astra/cron_data.py / hermes_bridge.py for the side-effect-avoidance rationale.
+// See backend/src/astra/cron_data.py / hermes_bridge.py for the side-effect-avoidance rationale.
 // `[key: string]: unknown` on CronJob: jobs.json can carry fields a Hermes upgrade adds — every
-// field named in BUILD-SPEC §4.5 is still declared explicitly so the detail view can never
+// field the detail view requires is still declared explicitly so the detail view can never
 // silently drop one (see CronDetail.test.ts).
 
 export interface CronRepeat {
@@ -421,7 +420,7 @@ export interface CronJob {
   monitor_state: Record<string, unknown> | null;
   no_agent: boolean;
   context_from: string[] | null;
-  /** BUILD-SPEC §4.5 calls this "continuity" — the wire field is `attach_to_session`. */
+  /** Shown as "continuity" — the wire field is `attach_to_session`. */
   attach_to_session: boolean | null;
   workdir: string | null;
 

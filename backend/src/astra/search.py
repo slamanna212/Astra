@@ -6,8 +6,8 @@ FTS vs. trigram (decision, with evidence)
 ``exampledata/hermes-home/state.db``):
 
 * ``messages_fts`` — ``content='messages'``, standard (unicode61) tokenizer, indexes every row
-  (``content``, ``tool_name``, ``tool_calls``) regardless of role. BUILD-SPEC §0 measured
-  ``MATCH 'hermes'`` at 45 ms across 36,448 messages.
+  (``content``, ``tool_name``, ``tool_calls``) regardless of role. ``MATCH 'hermes'`` was
+  measured at 45 ms across 36,448 messages.
 * ``messages_fts_trigram`` — ``content='messages_fts_trigram_src'``, a **view** defined as
   ``SELECT id, role, content, tool_name, tool_calls FROM messages WHERE role <> 'tool'`` —
   i.e. it deliberately excludes every ``tool``-role row (16,214 of 36,537 rows on the real DB

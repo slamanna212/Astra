@@ -1,4 +1,4 @@
-"""Astra must not create any store in HERMES_HOME (BUILD-SPEC §3.1, §3.7)."""
+"""Astra must not create any store in HERMES_HOME."""
 
 from __future__ import annotations
 

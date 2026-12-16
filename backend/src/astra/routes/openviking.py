@@ -1,4 +1,4 @@
-"""Safe read-only OpenViking inspector routes (BUILD-SPEC §5.5)."""
+"""Safe read-only OpenViking inspector routes."""
 from __future__ import annotations
 
 import asyncio

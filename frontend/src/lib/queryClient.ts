@@ -6,7 +6,7 @@ export function createQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
-        // Push, don't poll (spec §6.5): no focus-triggered refetch storms.
+        // Push, don't poll: no focus-triggered refetch storms.
         refetchOnWindowFocus: false,
         retry: (failureCount, error) => {
           if (isApiError(error) && error.status < 500) return false;
