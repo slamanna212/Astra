@@ -1,11 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { getActiveTurns } from '../api/chat';
-import { profileQueryKey } from '../lib/profileScope';
+import { useActiveTurnsQuery } from '../pages/chats/useActiveTurns';
 import { useUiPreferences } from '../lib/uiPreferences';
-
-const POLL_MS = 5_000;
 
 function canNotify() {
   return typeof Notification !== 'undefined' && Notification.permission === 'granted';
@@ -13,25 +9,23 @@ function canNotify() {
 
 /**
  * Settings → Notifications. While Astra isn't in view, tell the user when a chat starts waiting
- * on them (and, at "all", when a turn finishes). Polls only while turned on and permitted; the
- * notification carries no chat content, just where to go.
+ * on them (and, at "all", when a turn finishes). Reads the app-wide active-turns poll (shared
+ * with the tab title, which keeps it running slowly while the tab is hidden), so notifications
+ * add no request of their own. The notification carries no chat content, just where to go.
  */
 export function useTurnNotifications() {
   const { notify } = useUiPreferences();
   const navigate = useNavigate();
   const enabled = notify !== 'off' && canNotify();
-  const previous = useRef<Map<string, boolean> | null>(null);
-  const { data } = useQuery({
-    queryKey: profileQueryKey(['notify', 'active'] as const),
-    queryFn: ({ signal }) => getActiveTurns(signal),
-    enabled,
-    refetchInterval: POLL_MS,
-    refetchIntervalInBackground: true,
-  });
+  const previous = useRef<ReadonlyMap<string, boolean> | null>(null);
+  const { runStates, loaded } = useActiveTurnsQuery({ background: true });
 
   useEffect(() => {
-    if (!enabled || !data) return;
-    const now = new Map(data.turns.map((t) => [t.session_id, t.waiting] as const));
+    if (!enabled || !loaded) {
+      previous.current = null;
+      return;
+    }
+    const now = new Map([...runStates].map(([id, state]) => [id, state === 'waiting'] as const));
     const before = previous.current;
     previous.current = now;
     if (!before || !document.hidden) return;
@@ -49,5 +43,5 @@ export function useTurnNotifications() {
     if (notify === 'all') {
       for (const id of before.keys()) if (!now.has(id)) show('A turn finished', 'Open Astra to see the result.', id);
     }
-  }, [data, enabled, notify, navigate]);
+  }, [runStates, loaded, enabled, notify, navigate]);
 }

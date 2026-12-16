@@ -9,7 +9,7 @@ module-level constants (``cron/jobs.py``'s ``HERMES_DIR``/``CRON_DIR``/``JOBS_FI
 the wrong (platform-default ``~/.hermes``) path. Every function here imports Hermes modules
 inside the function body, on first call, so the import always happens after app startup.
 
-Why "side-effect-audited": read endpoints must never mutate Hermes state (BUILD-SPEC §6.9).
+Why "side-effect-audited": read endpoints must never mutate Hermes state.
 Investigation (2026-09-16, see Phase 1 cron/skills report) found:
 
 * ``cron.jobs.load_jobs()`` / ``list_jobs()`` / ``get_job()`` call ``ensure_dirs()``, which
@@ -29,7 +29,7 @@ Investigation (2026-09-16, see Phase 1 cron/skills report) found:
 * ``tools.skills_tool._find_all_skills()`` is in-memory-cache-only (no disk writes) but is tied
   to gateway/session context (project dirs, active org, disabled-set via
   ``hermes_cli.config.load_config()``) that doesn't exist in this process and scans directories
-  BUILD-SPEC §4.5 doesn't ask us to (project-local, external skill dirs). We instead list
+  Astra does not serve (project-local, external skill dirs). We instead list
   ``$HERMES_HOME/skills`` ourselves using Hermes' own frontmatter parser/dir walker
   (``agent.skill_utils.parse_frontmatter`` / ``iter_skill_index_files`` / ``EXCLUDED_SKILL_DIRS``)
   and Hermes' own disabled-skill resolution (``agent.skill_utils.get_disabled_skill_names``),

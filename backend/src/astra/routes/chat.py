@@ -12,11 +12,11 @@ from fastapi.responses import StreamingResponse
 
 from astra.chat import (
     ChatError,
+    ChatEvent,
     NoActiveTurn,
     SessionBusy,
-    _config_model_aliases,
-    _load_chat_config,
 )
+from astra.chat_config import config_model_aliases, load_chat_config
 from astra.db import session_titles
 from astra.deps import Ctx
 from astra.models import (
@@ -38,11 +38,34 @@ from astra.turn_store import Tasks
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
+_SSE_COALESCE = 256
 
-@router.get('/tasks')
+
+def _sse_frame(event: ChatEvent) -> str:
+    data = dict(event.data, turn_id=event.turn_id, seq=event.seq, turn_status=event.status)
+    return f"id: {event.seq}\nevent: {event.name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def _require_session(ctx, session_id: str) -> None:
+    """404 unless ``session_id`` is a canonical session (checked before any expensive work)."""
+    if len(session_id) > 256:
+        raise HTTPException(status_code=404, detail="Session not found")
+    exists = await ctx.db.run(
+        lambda conn: (
+            conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            is not None
+        )
+    )
+    if not exists:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+
+@router.get("/tasks")
 async def tasks(ctx: Ctx, limit: int = Query(100, ge=1, le=1000)) -> Tasks:
     result = await ctx.chat.tasks(limit)
-    names = await session_titles(ctx.db, (task.session_id for task in [*result.active, *result.history]))
+    names = await session_titles(
+        ctx.db, (task.session_id for task in [*result.active, *result.history])
+    )
     for task in [*result.active, *result.history]:
         task.title = names.get(task.session_id)
     return result
@@ -61,11 +84,7 @@ async def active(ctx: Ctx) -> ChatActive:
 
 @router.get("/chat/{session_id}/state", response_model=ChatState)
 async def state(session_id: str, ctx: Ctx) -> ChatState:
-    exists = await ctx.db.run(
-        lambda conn: conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is not None
-    )
-    if not exists:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _require_session(ctx, session_id)
     return ChatState(
         running=await ctx.chat.is_running(session_id),
         recovery_available=ctx.chat.recovery_available(session_id),
@@ -74,13 +93,19 @@ async def state(session_id: str, ctx: Ctx) -> ChatState:
 
 @router.get("/chat/{session_id}/options", response_model=ChatOptions)
 async def options(session_id: str, ctx: Ctx) -> ChatOptions:
-    config = await asyncio.to_thread(_load_chat_config, ctx.settings.paths.config_yaml)
+    config = await asyncio.to_thread(load_chat_config, ctx.settings.paths.config_yaml)
     model_config = config.get("model") if isinstance(config.get("model"), dict) else {}
-    default_model = model_config.get("default") if isinstance(model_config.get("default"), str) else None
-    default_provider = model_config.get("provider") if isinstance(model_config.get("provider"), str) else None
+    default_model = (
+        model_config.get("default") if isinstance(model_config.get("default"), str) else None
+    )
+    default_provider = (
+        model_config.get("provider") if isinstance(model_config.get("provider"), str) else None
+    )
 
     def recent_values(conn):
-        row = conn.execute("SELECT model, billing_provider FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        row = conn.execute(
+            "SELECT model, billing_provider FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
         if row is None:
             return None
         # `sessions.model` only keeps the first accounted route; the latest main-loop route
@@ -99,9 +124,12 @@ async def options(session_id: str, ctx: Ctx) -> ChatOptions:
             " WHERE model IS NOT NULL AND model != ''"
             " ORDER BY last_activity_at DESC LIMIT 30"
         ).fetchall()
-        providers = [r[0] for r in conn.execute(
-            "SELECT DISTINCT billing_provider FROM sessions WHERE billing_provider IS NOT NULL AND billing_provider != '' ORDER BY last_activity_at DESC LIMIT 20"
-        )]
+        providers = [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT billing_provider FROM sessions WHERE billing_provider IS NOT NULL AND billing_provider != '' ORDER BY last_activity_at DESC LIMIT 20"
+            )
+        ]
         return model_rows, providers, session_route
 
     values = await ctx.db.run(recent_values)
@@ -134,7 +162,7 @@ async def options(session_id: str, ctx: Ctx) -> ChatOptions:
     for model_name, billing_provider in model_rows:
         add(model_name, billing_provider)
 
-    for alias_name, (alias_provider, alias_model) in _config_model_aliases(config).items():
+    for alias_name, (alias_provider, alias_model) in config_model_aliases(config).items():
         add(alias_name, alias_provider)
         # Usage rows record the resolved model id; show the alias the user picked.
         if session_model == alias_model and (session_provider or None) == alias_provider:
@@ -175,12 +203,7 @@ async def options(session_id: str, ctx: Ctx) -> ChatOptions:
 
 @router.post("/chat/{session_id}/send", response_model=ChatTurnStarted, status_code=202)
 async def send(session_id: str, body: ChatSendRequest, ctx: Ctx) -> ChatTurnStarted:
-    if len(session_id) > 256:
-        raise HTTPException(status_code=404, detail="Session not found")
-    # Do not start an expensive provider turn for an unknown canonical session.
-    exists = await ctx.db.run(lambda conn: conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is not None)
-    if not exists:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _require_session(ctx, session_id)
     try:
         await ctx.chat.start(
             session_id,
@@ -271,13 +294,7 @@ async def regenerate(session_id: str, body: ChatRegenerateRequest, ctx: Ctx) -> 
 
 @router.post("/chat/{session_id}/compact", response_model=ChatTurnStarted, status_code=202)
 async def compact(session_id: str, body: ChatCompactRequest, ctx: Ctx) -> ChatTurnStarted:
-    if len(session_id) > 256:
-        raise HTTPException(status_code=404, detail="Session not found")
-    exists = await ctx.db.run(
-        lambda conn: conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is not None
-    )
-    if not exists:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _require_session(ctx, session_id)
     try:
         await ctx.chat.start_compaction(
             session_id,
@@ -294,19 +311,15 @@ async def compact(session_id: str, body: ChatCompactRequest, ctx: Ctx) -> ChatTu
 
 @router.get("/chat/{session_id}/stream")
 async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingResponse:
-    if len(session_id) > 256:
-        raise HTTPException(status_code=404, detail="Session not found")
-    exists = await ctx.db.run(
-        lambda conn: conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is not None
-    )
-    if not exists:
-        raise HTTPException(status_code=404, detail="Session not found")
+    await _require_session(ctx, session_id)
 
     async def event_source():
         # A newly-created EventSource cannot set Last-Event-ID. The explicit cursor lets the
         # frontend retain the same replay position across its extended reconnect ladder and
         # after restoring a locally cached partial response from a page reload.
-        raw_last_id = request.headers.get("last-event-id") or request.query_params.get("after_seq", "0")
+        raw_last_id = request.headers.get("last-event-id") or request.query_params.get(
+            "after_seq", "0"
+        )
         try:
             after_seq = max(0, int(raw_last_id))
         except ValueError:
@@ -314,9 +327,12 @@ async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingRespon
         subscriber, running = await ctx.chat.subscribe(session_id, after_seq=after_seq)
         try:
             yield ": connected\n\n"
-            state_data = {'running': running, 'recovery_available': ctx.chat.recovery_available(session_id)}
+            state_data = {
+                "running": running,
+                "recovery_available": ctx.chat.recovery_available(session_id),
+            }
             if not running and (checkpoint := await ctx.chat.interrupted(session_id)):
-                state_data['interrupted'] = checkpoint
+                state_data["interrupted"] = checkpoint
             yield f"event: state\ndata: {json.dumps(state_data)}\n\n"
             while True:
                 if await request.is_disconnected():
@@ -326,11 +342,18 @@ async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingRespon
                 except TimeoutError:
                     yield ": keep-alive\n\n"
                     continue
-                yield f"id: {event.seq}\nevent: {event.name}\ndata: {json.dumps(dict(event.data, turn_id=event.turn_id, seq=event.seq, turn_status=event.status), ensure_ascii=False)}\n\n"
+                # Whatever else is already queued goes out in the same write: one chunk per
+                # burst instead of one per token.
+                frames = [_sse_frame(event)]
+                while len(frames) < _SSE_COALESCE and not subscriber.empty():
+                    frames.append(_sse_frame(subscriber.get_nowait()))
+                yield "".join(frames)
         finally:
             await ctx.chat.unsubscribe(session_id, subscriber)
 
-    return StreamingResponse(event_source(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        event_source(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+    )
 
 
 @router.post("/chat/{session_id}/stop", status_code=204)

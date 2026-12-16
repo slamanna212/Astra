@@ -1,6 +1,6 @@
 """Workspace file browser: guarded listing, text preview, streamed download and upload.
 
-Scope (BUILD-SPEC §4.5, §5.6, decided by the user for Phase 1): Files browses **only** the
+Scope: Files browses **only** the
 workspace root (``ASTRA_WORKSPACE_DIR``, defaulting to ``/workspace`` in production). Operations
 are browse / preview / download / upload only — no edit, rename, delete or create-directory this
 phase.
@@ -91,7 +91,7 @@ class TooLarge(FilesError):
 
 
 # ---------------------------------------------------------------------------
-# Deny-wall (BUILD-SPEC §4.5/§5.6; reference: _DENY_FILENAMES / _DENY_SUBDIRS)
+# Deny-wall (reference: _DENY_FILENAMES / _DENY_SUBDIRS)
 # ---------------------------------------------------------------------------
 
 DENY_FILENAMES = frozenset(

@@ -1,4 +1,4 @@
-"""Logs: tail the 3 allowlisted Hermes logs, plus an SSE follow stream (BUILD-SPEC §4.5, §5.8)."""
+"""Logs: tail the 3 allowlisted Hermes logs, plus an SSE follow stream."""
 
 from __future__ import annotations
 

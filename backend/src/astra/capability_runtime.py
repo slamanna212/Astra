@@ -7,7 +7,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-from astra.chat import _load_chat_config, _webui_toolsets
+from astra.chat_config import load_chat_config, webui_toolsets
 
 
 def identifier(value):
@@ -59,7 +59,7 @@ class Registry:
             self.started = False
 
     def snapshot(self):
-        config = _load_chat_config(self.home / "config.yaml")
+        config = load_chat_config(self.home / "config.yaml")
         servers = config.get("mcp_servers") or {}
         if not isinstance(servers, dict):
             servers = {}
@@ -78,7 +78,7 @@ class Registry:
             statuses = {s["name"]: s for s in get_mcp_status()}
             for name in servers:
                 registered[name] = set(registry.get_tool_names_for_toolset(f"mcp-{name}"))
-            scope = _webui_toolsets(config)
+            scope = webui_toolsets(config)
             defs = get_tool_definitions(enabled_toolsets=scope, quiet_mode=True)
             tools = sorted(n for d in defs if (n := identifier(d["function"]["name"])))
             if set(BRIDGE_TOOL_NAMES).issubset(tools):

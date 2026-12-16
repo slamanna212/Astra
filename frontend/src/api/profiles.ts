@@ -1,5 +1,8 @@
 import { apiFetch } from './client';
 import type { Page } from './types';
+import type { components } from './generated/schema';
+
+type Schemas = components['schemas'];
 
 /**
  * Profiles are Bots. Everything here talks to the gateway's profile registry, which is
@@ -7,33 +10,9 @@ import type { Page } from './types';
  * second store of its own.
  */
 
-export interface ProfileSummary {
-  name: string;
-  title: string;
-  description: string;
-  role: 'worker' | 'orchestrator' | null;
-  avatar_url: string | null;
-  has_avatar: boolean;
-  model: string | null;
-  provider: string | null;
-  is_default: boolean;
-  hidden: boolean;
-  section: string | null;
-  /** Chrome colour (`#rrggbb`); null means the default teal. */
-  color: string | null;
-  bot_session_id: string | null;
-  running: boolean;
-  updated_at: number | null;
-  preview: string | null;
-  message_count: number;
-  unread: boolean;
-  /** False when the bot has no key of its own and no inherited provider credential. */
-  credentials_ready?: boolean;
-}
+export type ProfileSummary = Schemas['ProfileModel'];
 
-export interface ProfileDetail extends ProfileSummary {
-  soul: string;
-}
+export type ProfileDetail = Schemas['ProfileDetail'];
 
 export interface ProfileCreateBody {
   name: string;
@@ -57,12 +36,7 @@ export interface ProfileUpdateBody {
   color?: string | null;
 }
 
-export interface ModelOptions {
-  model: string | null;
-  provider: string | null;
-  aliases: { name: string; model: string; provider?: string | null }[];
-  providers: string[];
-}
+export type ModelOptions = Schemas['ProfileModelOptions'];
 
 export function listProfiles(signal?: AbortSignal): Promise<Page<ProfileSummary>> {
   return apiFetch<{ profiles: ProfileSummary[] }>('/bots', { signal }).then((r) => ({

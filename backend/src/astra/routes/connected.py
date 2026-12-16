@@ -4,10 +4,11 @@ import asyncio
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import ConfigDict, StringConstraints
 
 from astra.connected import TaskConflict, create_task, list_tasks, update_task
 from astra.deps import Ctx
+from astra.wire import WireModel
 
 router = APIRouter(prefix="/api/connected", tags=["connected"])
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
@@ -15,7 +16,7 @@ Project = Annotated[str, StringConstraints(strip_whitespace=True, max_length=256
 Session = Annotated[str, StringConstraints(min_length=1, max_length=256)]
 
 
-class Create(BaseModel):
+class Create(WireModel):
     model_config = ConfigDict(extra="forbid")
     session: Session
     title: Title
@@ -27,7 +28,7 @@ Evidence = Annotated[str, StringConstraints(strip_whitespace=True, max_length=10
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
-class EditItem(BaseModel):
+class EditItem(WireModel):
     model_config = ConfigDict(extra="forbid")
     ItemId: Session
     Item: Label | None = None
@@ -41,7 +42,7 @@ class EditItem(BaseModel):
     Blockers: Evidence | None = None
 
 
-class Update(BaseModel):
+class Update(WireModel):
     model_config = ConfigDict(extra="forbid")
     combine: Session | None = None
     notes: Text | None = None

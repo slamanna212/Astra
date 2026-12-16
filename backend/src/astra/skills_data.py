@@ -1,6 +1,6 @@
 """Read-only skill enumeration + detail, over ``$HERMES_HOME/skills`` only.
 
-BUILD-SPEC §4.5 scopes the Skills API to ``$HERMES_HOME/skills`` (not project-local or
+The Skills API is scoped to ``$HERMES_HOME/skills`` (not project-local or
 external skill directories), so unlike ``tools.skills_tool._find_all_skills`` this never scans
 those extra roots — which also sidesteps that function's dependency on gateway/session context
 that doesn't exist in this process.

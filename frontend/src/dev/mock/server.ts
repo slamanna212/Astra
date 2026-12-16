@@ -36,7 +36,7 @@ function sessionsList(query: URLSearchParams): SessionDetail[] {
     // Like the backend: delegates are left out unless the subagent type is explicitly selected (then flat).
     .filter((s) => s.parent_session_id === null || sources.includes('subagent'))
     .filter((s) => (status === 'archived' ? s.archived : status === 'all' ? true : !s.archived && !s.hidden))
-    .filter((s) => !sources.length || sources.includes(s.source))
+    .filter((s) => !sources.length || (s.source !== null && sources.includes(s.source)))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.last_activity_at ?? 0) - (a.last_activity_at ?? 0));
 }
 

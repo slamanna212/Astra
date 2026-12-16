@@ -1,10 +1,11 @@
-"""Astra must not create any store in HERMES_HOME (BUILD-SPEC §3.1, §3.7)."""
+"""Astra must not create any store in HERMES_HOME."""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -34,7 +35,10 @@ def _sha(path: Path) -> str:
     return h.hexdigest()
 
 
-def test_app_writes_nothing_into_hermes_home(base_settings: Settings) -> None:
+def test_app_writes_nothing_into_hermes_home(base_settings: Settings, tmp_path: Path) -> None:
+    # UI-owned state (logout revocations, checkpoints) lives in ASTRA_DATA_DIR, never in
+    # HERMES_HOME itself; point it outside the home so the snapshot covers everything else.
+    base_settings = replace(base_settings, data_dir=tmp_path / "astra-data")
     home = base_settings.hermes_home
     before = _snapshot(home)
     digest = _sha(home / "state.db")
@@ -58,8 +62,8 @@ def test_app_writes_nothing_into_hermes_home(base_settings: Settings) -> None:
 
     assert _snapshot(home) == before, "Astra created or modified files in HERMES_HOME"
     assert _sha(home / "state.db") == digest
-    # Phase 0 needs no UI-owned state, so ASTRA_DATA_DIR is not even created.
-    assert not base_settings.data_dir.exists()
+    # Browsing writes nothing; the only UI-owned file is the logout revocation.
+    assert sorted(p.name for p in base_settings.data_dir.iterdir()) == ["auth.sqlite3"]
 
 
 def test_wal_sidecar_behaviour_documented(tmp_path: Path) -> None:

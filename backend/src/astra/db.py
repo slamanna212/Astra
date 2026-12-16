@@ -1,6 +1,6 @@
 """Read-only access to Hermes' ``state.db``.
 
-Rules (BUILD-SPEC §4.4, §6.9, §10):
+Rules:
 * ``file:...?mode=ro`` URI, never ``immutable=1`` (the DB is a live WAL database).
 * ``PRAGMA query_only=1`` on every connection as a second guard.
 * Queries run in a worker thread, never on the event loop.

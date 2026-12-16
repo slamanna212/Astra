@@ -7,11 +7,12 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from astra import connected
 from astra.deps import Ctx
 from astra.research import _endpoint
+from astra.wire import WireModel
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 _transport = None
@@ -82,7 +83,7 @@ def _fresh(task, alerts):
     return {k: at for k, at in alerts.items() if at > old.get(k, 0)}
 
 
-class Edit(BaseModel):
+class Edit(WireModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     updated: float
     diagnosis: str = Field(min_length=1, max_length=500)

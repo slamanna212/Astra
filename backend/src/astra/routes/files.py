@@ -1,4 +1,4 @@
-"""Files: browse / preview / download / upload the workspace root only (BUILD-SPEC §4.5, §5.6).
+"""Files: browse / preview / download / upload the workspace root only.
 
 No edit / rename / delete / create-directory this phase — see ``astra/files.py`` for the full
 security model (anchored, symlink-refusing, TOCTOU-safe opens; deny-wall; path validation).
@@ -138,9 +138,9 @@ def _escape_filename(name: str) -> str:
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_file(
     ctx: Ctx,
+    file: Annotated[UploadFile, File()],
     directory: Annotated[str, Form()] = "",
     overwrite: Annotated[bool, Form()] = False,
-    file: Annotated[UploadFile, File()] = ...,
 ) -> FileUploadResponse:
     root = ctx.settings.workspace_dir
     max_bytes = ctx.settings.upload_max_bytes

@@ -25,7 +25,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { answerChat, approveChat, chatStreamUrl, compactChat, getChatOptions, sendChat, steerChat, stopChat, type ChatStreamEvent, type ReasoningEffort } from '../../api/chat';
+import { answerChat, approveChat, compactChat, getChatOptions, sendChat, steerChat, stopChat, type ReasoningEffort } from '../../api/chat';
+import { openChatStream, type InterruptedTurn, type StreamFinish } from '../../api/chatStream';
 import { uploadFile } from '../../api/files';
 import { listSkills } from '../../api/skills';
 import { isApiError } from '../../api/client';
@@ -49,7 +50,7 @@ import {
 import { saveComposerDraft, useComposerDraft } from '../../lib/composerDrafts';
 import { enqueueBusyTurnMessage, loadBusyTurnQueue, removeBusyTurnMessage, type QueuedTurnMessage } from '../../lib/busyTurnQueue';
 import { ACTIVITY_MODES, setChatActivityMode, useChatActivityMode, useUiPreferences, type ActivityDisplayMode } from '../../lib/uiPreferences';
-import { appendLiveActivity, parseLiveActivityData, type LiveActivityEvent } from '../../lib/liveActivity';
+import { appendLiveActivity, type LiveActivityEvent } from '../../lib/liveActivity';
 import { filterAndGroupSkills, type SkillCommandExchange } from '../../lib/skillSlashCommand';
 import { refreshMessages } from '../../lib/refreshMessages';
 import { Transcript } from './transcript/Transcript';
@@ -68,7 +69,7 @@ import classes from './SessionPane.module.css';
 
 const EMPTY_SKILL_COMMANDS: SkillCommandExchange[] = [];
 /** Prefilled by a failed turn's "Resume from checkpoint"; completed steps are already saved. */
-type Interrupted = { goal: string; token: string; uncertain: string[]; events: Record<string, string>[] };
+type Interrupted = InterruptedTurn;
 
 const RESUME_PROMPT = 'Resume from the last checkpoint: keep the steps that already completed and continue the task.';
 
@@ -244,8 +245,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     if (!running || !sessionId) return;
     // Child sessions may be saved after the delegation callback; some Hermes
     // versions do not emit subagent callbacks at all. Discover them during the turn.
+    // Only this chat's children: sub-agents are not in the chat list, and the list's live
+    // state comes from the active-turns poll, so the whole list is refreshed at turn end only.
     const timer = window.setInterval(() => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions.lists() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.messages.children(sessionId), exact: true });
     }, 3_000);
     return () => window.clearInterval(timer);
@@ -253,14 +255,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
 
   useEffect(() => {
     let disposed = false;
-    let source: EventSource | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let persistTimer: ReturnType<typeof setTimeout> | null = null;
-    let attempt = 0;
-    let opened = false;
     let reconcileTurn = true;
     let observedIdle = false;
-    let reconnecting = false;
     let turnVersion = 0;
     let refreshQueue = Promise.resolve(true);
     const refreshController = new AbortController();
@@ -340,6 +337,11 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         setLiveTurn({ sessionId, turn: liveTurnRef.current });
       }
       schedulePersist();
+    };
+    const setLiveState = (status: LiveTurn['state']) => {
+      if (!liveTurnRef.current) return;
+      liveTurnRef.current = { ...liveTurnRef.current, state: status };
+      setLiveTurn({ sessionId, turn: liveTurnRef.current });
     };
     const schedule = () => {
       if (raf.current === null) raf.current = requestAnimationFrame(flush);
@@ -443,10 +445,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       setRunning(false);
       setClarify(null);
       setApproval(null);
-      if (liveTurnRef.current) {
-        liveTurnRef.current = { ...liveTurnRef.current, state: 'finishing' };
-        setLiveTurn({ sessionId, turn: liveTurnRef.current });
-      }
+      setLiveState('finishing');
       const finishedVersion = turnVersion;
       const retireLiveTurn = () => {
         setReconciling(false);
@@ -467,10 +466,7 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         // The streamed text is real, but Astra could not confirm it against saved history. Keep
         // what the reader already has, stop claiming the turn is still finishing, and offer a retry
         // rather than leaving a permanently "Finishing" row.
-        if (liveTurnRef.current) {
-          liveTurnRef.current = { ...liveTurnRef.current, state: 'unreconciled' };
-          setLiveTurn({ sessionId, turn: liveTurnRef.current });
-        }
+        setLiveState('unreconciled');
         retryHistoryRef.current = () => {
           void refreshCanonical(true).then((recovered) => {
             if (recovered && settled()) {
@@ -481,9 +477,16 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         };
       });
     };
-    const finish = (event: Event) => {
-      if (event instanceof MessageEvent && event.data) {
-        const payload = JSON.parse(event.data) as { late_steer?: string | null; tps?: number; output_tokens?: number };
+
+    const finish = (payload: StreamFinish | null, kind: 'done' | 'cancel' | 'error') => {
+      if (kind === 'error' && payload) {
+        setTurnError({
+          message: payload.message || 'The Hermes turn failed.',
+          recoveryAvailable: payload.error_type === 'compression_exhausted' || payload.recovery_available === true,
+        });
+        if (payload.error_type === 'compaction_failed') setCompaction(null);
+      }
+      if (payload) {
         if (payload.late_steer) {
           const late = payload.late_steer;
           setDraft((value) => value && value !== late ? `${value}\n${late}` : late);
@@ -495,36 +498,20 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       terminal();
     };
 
-    const rememberEvent = (event: Event) => {
-      const id = Number((event as MessageEvent).lastEventId);
-      if (Number.isSafeInteger(id) && id > lastEventIdRef.current) lastEventIdRef.current = id;
-      schedulePersist();
-    };
-    const tracked = (handler: (event: Event) => void) => (event: Event) => {
-      if (disposed || event.currentTarget !== source) return;
-      rememberEvent(event);
-      handler(event);
-    };
-
-    const connect = () => {
-      if (disposed) return;
-      source?.close();
-      const currentSource = new EventSource(chatStreamUrl(sessionId, lastEventIdRef.current));
-      source = currentSource;
-      currentSource.onopen = () => {
-        if (disposed || source !== currentSource) return;
-        reconnecting = reconnecting || opened || attempt > 0;
-        opened = true;
-        attempt = 0;
+    const stream = openChatStream(sessionId, () => lastEventIdRef.current, {
+      eventId(id) {
+        if (id > lastEventIdRef.current) lastEventIdRef.current = id;
+        schedulePersist();
+      },
+      open() {
         setReconnectAttempt(0);
         setConnection('live');
-      };
-      currentSource.addEventListener('state', tracked((event) => {
-        const state = JSON.parse((event as MessageEvent).data) as { running: boolean; recovery_available?: boolean; interrupted?: Interrupted };
+      },
+      state(state, resumed) {
         setWork(state.interrupted ? { sessionId, record: state.interrupted } : null);
         setReview('');
         setTurnState({ sessionId, known: true });
-        const needsRecovery = reconnecting || recovered !== null || runningRef.current;
+        const needsRecovery = resumed || recovered !== null || runningRef.current;
         if (!state.running && sendingRef.current) return;
         observedIdle = !state.running;
         runningRef.current = state.running;
@@ -538,22 +525,17 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
         // A missed terminal frame is recovered from durable canonical history.
         if (!state.running && needsRecovery && !sendingRef.current) terminal(true);
         else if (state.running) {
-          if (liveTurnRef.current) {
-            liveTurnRef.current = { ...liveTurnRef.current, state: 'running' };
-            setLiveTurn({ sessionId, turn: liveTurnRef.current });
-          }
-          if (reconnecting || recovered !== null) {
+          setLiveState('running');
+          if (resumed || recovered !== null) {
             reconcileTurn = true;
             void refreshCanonical(true);
           }
           schedulePersist();
         }
-        reconnecting = false;
-      }));
-      currentSource.addEventListener('started', tracked((event) => {
+      },
+      started(payload) {
         setWork(null);
         refreshActive();
-        const payload = JSON.parse((event as MessageEvent).data) as { operation?: string };
         queueEpoch.current++;
         turnVersion += 1;
         // A missing operation is compatible with older servers, whose turns may rewind history.
@@ -587,61 +569,38 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           ? { phase: 'running', message: 'Compacting context — summarizing earlier conversation…' }
           : null);
         persist();
-      }));
-      currentSource.addEventListener('delta', tracked((event) => {
-        const data = JSON.parse((event as MessageEvent).data) as ChatStreamEvent & { text: string; tps?: number };
-        pendingText.current += data.text;
-        pendingLiveEvents.current.push({ kind: 'assistant', text: data.text });
-        if (data.tps !== undefined) pendingTps.current = data.tps;
+      },
+      delta({ text, tps }) {
+        pendingText.current += text;
+        pendingLiveEvents.current.push({ kind: 'assistant', text });
+        if (tps !== undefined) pendingTps.current = tps;
         schedule();
-      }));
-      currentSource.addEventListener('reasoning', tracked((event) => {
-        const data = JSON.parse((event as MessageEvent).data) as { text: string; tps?: number };
-        pendingReasoning.current += data.text;
-        pendingLiveEvents.current.push({ kind: 'reasoning', text: data.text });
-        if (data.tps !== undefined) pendingTps.current = data.tps;
+      },
+      reasoning({ text, tps }) {
+        pendingReasoning.current += text;
+        pendingLiveEvents.current.push({ kind: 'reasoning', text });
+        if (tps !== undefined) pendingTps.current = tps;
         schedule();
-      }));
-      currentSource.addEventListener('commentary', tracked((event) => {
-        const data = JSON.parse((event as MessageEvent).data) as { text: string };
-        pendingLiveEvents.current.push({ kind: 'commentary', text: data.text });
+      },
+      commentary({ text }) {
+        pendingLiveEvents.current.push({ kind: 'commentary', text });
         schedule();
-      }));
-      currentSource.addEventListener('phase', tracked((event) => {
-        pendingLiveEvents.current.push({ kind: 'phase', data: parseLiveActivityData((event as MessageEvent).data) });
+      },
+      phase(data) {
+        pendingLiveEvents.current.push({ kind: 'phase', data });
         schedule();
-      }));
-      currentSource.addEventListener('clarify', tracked((event) => {
-        refreshActive();
-        setClarify(JSON.parse((event as MessageEvent).data) as { id: number; question: string; choices: unknown[] | null });
-      }));
-      currentSource.addEventListener('clarify_resolved', tracked((event) => {
-        refreshActive();
-        const { id } = JSON.parse((event as MessageEvent).data) as { id: number };
-        setClarify((current) => (current?.id === id ? null : current));
-      }));
-      currentSource.addEventListener('approval', tracked((event) => {
-        refreshActive();
-        setApproval(JSON.parse((event as MessageEvent).data) as { request_id: string; command?: string; description?: string });
-      }));
-      currentSource.addEventListener('approval_resolved', tracked(() => {
-        refreshActive();
-        setApproval(null);
-      }));
-      currentSource.addEventListener('tool', tracked((event) => {
-        const data = parseLiveActivityData((event as MessageEvent).data);
+      },
+      tool(data) {
         pendingLiveEvents.current.push({ kind: 'tool', data });
         if (data.event === 'tool.completed') markDurable();
         else schedule();
-      }));
-      currentSource.addEventListener('subagent', tracked((event) => {
-        pendingLiveEvents.current.push({ kind: 'subagent', data: parseLiveActivityData((event as MessageEvent).data) });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sessions.lists() });
+      },
+      subagent(data) {
+        pendingLiveEvents.current.push({ kind: 'subagent', data });
         void queryClient.invalidateQueries({ queryKey: queryKeys.messages.children(sessionId), exact: true });
         schedule();
-      }));
-      currentSource.addEventListener('status', tracked((event) => {
-        const payload = JSON.parse((event as MessageEvent).data) as { kind?: string; message?: string };
+      },
+      status(payload) {
         pendingLiveEvents.current.push({ kind: 'status', data: { message: payload.message ?? payload.kind ?? 'Status' } });
         schedule();
         if (payload.kind === 'compacting') {
@@ -651,67 +610,48 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
           reconcileTurn = true;
           setCompaction({ phase: 'done', message: payload.message || 'Context compaction complete.' });
         }
-      }));
-      currentSource.addEventListener('compaction', tracked((event) => {
+      },
+      compaction(payload) {
         reconcileTurn = true;
-        const payload = JSON.parse((event as MessageEvent).data) as { before_messages?: number; after_messages?: number };
         const counts = payload.before_messages !== undefined && payload.after_messages !== undefined
           ? ` (${payload.before_messages} → ${payload.after_messages} active messages)`
           : '';
         setCompaction({ phase: 'done', message: `Context compaction complete${counts}.` });
-      }));
-      currentSource.addEventListener('done', tracked(finish));
-      currentSource.addEventListener('cancel', tracked(finish));
-      currentSource.addEventListener('error', (event) => {
-        if (disposed || source !== currentSource) return;
-        if (event instanceof MessageEvent && event.data) {
-          rememberEvent(event);
-          const payload = JSON.parse(event.data) as { message?: string; error_type?: string; recovery_available?: boolean };
-          setTurnError({
-            message: payload.message || 'The Hermes turn failed.',
-            recoveryAvailable: payload.error_type === 'compression_exhausted' || payload.recovery_available === true,
-          });
-          if (payload.error_type === 'compaction_failed') setCompaction(null);
-          finish(event);
-          return;
-        }
-        currentSource.close();
-        if (disposed || source !== currentSource || retryTimer !== null) return;
+      },
+      clarify(payload) {
+        refreshActive();
+        setClarify(payload);
+      },
+      clarifyResolved(id) {
+        refreshActive();
+        setClarify((current) => (current?.id === id ? null : current));
+      },
+      approval(payload) {
+        refreshActive();
+        setApproval(payload);
+      },
+      approvalResolved() {
+        refreshActive();
+        setApproval(null);
+      },
+      finish,
+      disconnected(attempt) {
         queueEpoch.current++;
-        source = null;
         setTurnState({ sessionId, known: false });
         setConnection('reconnecting');
-        if (liveTurnRef.current) {
-          liveTurnRef.current = { ...liveTurnRef.current, state: 'reconnecting' };
-          setLiveTurn({ sessionId, turn: liveTurnRef.current });
-        }
-        reconnecting = true;
+        setLiveState('reconnecting');
         reconcileTurn = true;
-        const index = Math.min(attempt, CHAT_RECONNECT_DELAYS_MS.length - 1);
-        const delay = CHAT_RECONNECT_DELAYS_MS[index];
-        attempt += 1;
-        setReconnectAttempt(index + 1);
-        retryTimer = setTimeout(() => {
-          retryTimer = null;
-          connect();
-        }, delay);
-      });
-    };
+        setReconnectAttempt(attempt);
+      },
+    });
 
-    retryNowRef.current = () => {
-      if (retryTimer !== null) clearTimeout(retryTimer);
-      retryTimer = null;
-      reconnecting = true;
-      connect();
-    };
-    connect();
+    retryNowRef.current = () => stream.retryNow();
     const invalidatePending = () => { queueEpoch.current++; sendGeneration.current++; };
     return () => {
       invalidatePending();
       disposed = true;
       refreshController.abort();
-      source?.close();
-      if (retryTimer !== null) clearTimeout(retryTimer);
+      stream.close();
       if (persistTimer !== null) clearTimeout(persistTimer);
       if (midTurnTimer !== null) clearTimeout(midTurnTimer);
       if (runningRef.current) persist();

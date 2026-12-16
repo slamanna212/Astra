@@ -13,7 +13,7 @@ import { Snippet } from './Snippet';
 
 const DEBOUNCE_MS = 250;
 
-/** Ctrl/Cmd+K global search over conversations (BUILD-SPEC §5's Spotlight requirement). Snippets
+/** Ctrl/Cmd+K global search over conversations. Snippets
  * come from the backend already marked with sentinel characters — rendered via <Snippet>, never
  * dangerouslySetInnerHTML. */
 export function SearchSpotlight() {

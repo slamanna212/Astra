@@ -7,21 +7,18 @@ import {
   createConversationExport,
   exportFilename,
 } from './conversationExport';
+import { sessionDetail } from '../test/wire';
 
-const session = {
-  id: 'session-1', title: 'Export / Test', display_name: null, source: 'webui', model: 'test-model',
-  started_at: 1_700_000_000, last_activity_at: null, ended_at: null, message_count: 2,
-  tool_call_count: 0, input_tokens: 4, output_tokens: 5, estimated_cost_usd: null,
-  pinned: false, archived: false, hidden: false, parent_session_id: null,
-  last_activity_description: null, context_length: null,
-  last_prompt_tokens: null, context_tokens: 4, context_tokens_estimated: true,
-} satisfies SessionDetail;
+const session: SessionDetail = sessionDetail({
+  id: 'session-1', title: 'Export / Test', model: 'test-model', started_at: 1_700_000_000,
+  message_count: 2, input_tokens: 4, output_tokens: 5, context_tokens: 4, context_tokens_estimated: true,
+});
 
 const message = {
   id: 1, role: 'user', content: 'Hello, Astra!', truncated: false, tool_calls: null,
   tool_call_id: null, tool_name: null, timestamp: 1_700_000_001, token_count: 4,
   finish_reason: null, reasoning: null, display_kind: null, display_metadata: null,
-  effect_disposition: null, active: true, compacted: false,
+  effect_disposition: null, commentary: null, active: true, compacted: false,
 } satisfies Message;
 
 describe('conversation exports', () => {

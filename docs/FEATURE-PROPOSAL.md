@@ -1,6 +1,6 @@
 # Astra — Feature Proposal
 
-**Status:** proposal for review. Nothing here overrides `BUILD-SPEC.md`; that document stays authoritative
+**Status:** proposal for review. Nothing here overrides `CLAUDE.md` or `DESIGN.md`; those documents stay authoritative
 for architecture, constraints and the build plan. This file only proposes *additions* on top of the seven
 areas already specified (Chats, Scheduled tasks, Skills, Memories, Files, Insights, Logs).
 
@@ -61,7 +61,7 @@ interrupt/stop 7% · food 7% · files/attachments 5% · skills 5% · approvals 5
 - **Backend:** ~58 routes across sessions, chat (`send`/`steer`/`stop`/`approve`/`answer`/`stream`),
   cron (`run`/`pause`/`resume`/`patch`/`delete`/outputs), skills, memory, files (`upload`/`content`/`tree`),
   insights, logs, search, OpenViking inspector.
-- **Already specified in BUILD-SPEC §5** and therefore *not* re-proposed here: virtualized transcript,
+- **Already specified** and therefore *not* re-proposed here: virtualized transcript,
   coalesced streaming, approval/clarify inline components, reconnect resync, cron field parity, OpenViking
   inspector with its behavioural traps, file deny-wall, charts, log tailer.
 
@@ -273,7 +273,7 @@ Today every ops question costs a chat round-trip. Some of it should just be on s
 7. **G1 + G2** — artifact gallery + HTML preview. Removes the "silently failed link" failure mode.
 8. **F1 + F3** — ops board and PR queue. Turns the two largest topic clusters from chat round-trips into screens.
 
-Themes to keep: no polling where a push will do (BUILD-SPEC §6), no new database, and nothing that puts
+Themes to keep: no polling where a push will do (`CLAUDE.md` rules), no new database, and nothing that puts
 provider keys or secrets in the browser bundle.
 
 ---

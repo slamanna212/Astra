@@ -6,6 +6,7 @@ import type { SessionDetail } from '../../api/types';
 import { queryKeys } from '../../api/queryKeys';
 import { loadChatRecovery, saveChatRecovery } from '../../lib/chatRecovery';
 import SessionPane from './SessionPane';
+import { sessionDetail } from '../../test/wire';
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock('../../lib/refreshMessages', () => ({ refreshMessages: refresh }));
@@ -25,14 +26,10 @@ vi.mock('./ChatComposer', () => ({
   ),
 }));
 
-const session: SessionDetail = {
-  id: 's1', title: 'Chat', display_name: null, source: 'webui', model: 'test',
-  started_at: 1700000000, last_activity_at: null, ended_at: null, message_count: 2,
-  tool_call_count: 0, input_tokens: 4, output_tokens: 5, estimated_cost_usd: null,
-  pinned: false, archived: false, hidden: false, parent_session_id: null,
-  last_activity_description: null, context_length: null,
-  last_prompt_tokens: null, context_tokens: 4, context_tokens_estimated: true,
-};
+const session: SessionDetail = sessionDetail({
+  id: 's1', title: 'Chat', model: 'test', started_at: 1700000000, message_count: 2,
+  input_tokens: 4, output_tokens: 5, context_tokens: 4, context_tokens_estimated: true,
+});
 
 class Stream extends EventTarget {
   static instances: Stream[] = [];
@@ -109,8 +106,9 @@ describe('conversation stream updates', () => {
       act(() => stream.emit('started', { operation: 'chat' }));
       invalidate.mockClear();
       await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
+      // Only this chat's sub-agents: they are not in the chat list, so the list is not reloaded.
       expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.messages.children('s1'), exact: true });
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
 
       await act(async () => { stream.emit('done', {}); });
       invalidate.mockClear();
@@ -126,7 +124,7 @@ describe('conversation stream updates', () => {
     const { stream, queryClient } = await mount(true);
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     act(() => stream.emit('subagent', { name: 'researcher' }));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.messages.children('s1'), exact: true });
   });
 

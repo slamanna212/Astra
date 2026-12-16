@@ -1,12 +1,12 @@
 /**
  * Grouping config for the cron job detail view. Exists as data (not JSX) so a test can assert
- * every field BUILD-SPEC §4.5 requires ("The UI must therefore expose at minimum: schedule,
+ * every required field (the UI must expose at minimum: schedule,
  * name, prompt, deliver, skills, repeat, script, post_script, no_agent, context_from,
  * continuity, monitor_script, monitor_url, workdir, model, provider, reasoning_effort,
- * enabled_toolsets") is present — see cronDetailFields.test.ts. None of these fields can be
+ * enabled_toolsets) is present — see cronDetailFields.test.ts. None of these fields can be
  * dropped by a refactor without that test failing.
  *
- * `aliases` covers spec field names that don't match the wire field 1:1 — BUILD-SPEC calls the
+ * `aliases` covers spec field names that don't match the wire field 1:1 — the UI calls the
  * session-continuity flag "continuity"; the wire field (and Hermes' own cronjob tool) calls it
  * `attach_to_session`.
  */
@@ -86,8 +86,8 @@ export const CRON_DETAIL_GROUPS: CronDetailGroup[] = [
   },
 ];
 
-/** Every BUILD-SPEC §4.5 field name that must be represented somewhere above (by `key` or
- * `aliases`, case-sensitive — the spec's own tokens). */
+/** Every field name that must be represented somewhere above (by `key` or `aliases`,
+ * case-sensitive). */
 export const REQUIRED_SPEC_FIELDS = [
   'schedule',
   'name',

@@ -1,7 +1,7 @@
 """Settings resolved from the environment.
 
 Every Hermes path is derived from ``HERMES_HOME`` — the same volume is mounted at different
-absolute paths in different containers (BUILD-SPEC §1.3), so no lane path is ever hardcoded.
+absolute paths in different containers, so no lane path is ever hardcoded.
 """
 
 from __future__ import annotations
@@ -188,10 +188,10 @@ class Settings:
 
         cookie_secure = _parse_bool("ASTRA_COOKIE_SECURE", env.get("ASTRA_COOKIE_SECURE"), True)
 
-        # Files browses ONLY this root (never HERMES_HOME) — see BUILD-SPEC §5.6 and the Phase 1
-        # Files/Logs decision doc. Not validated for existence at startup (unlike HERMES_HOME):
-        # in production it is a mount that may not be present yet at process start, and most
-        # tests/dev flows never touch Files at all. Existence is checked lazily per-request.
+        # Files browses ONLY this root (never HERMES_HOME). Not validated for existence at
+        # startup (unlike HERMES_HOME): in production it is a mount that may not be present yet
+        # at process start, and most tests/dev flows never touch Files at all. Existence is
+        # checked lazily per-request.
         raw_workspace = (env.get("ASTRA_WORKSPACE_DIR") or "").strip()
         workspace_dir = (
             Path(raw_workspace).expanduser().resolve()

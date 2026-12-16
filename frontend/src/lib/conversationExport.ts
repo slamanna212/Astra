@@ -52,8 +52,8 @@ function contentText(content: MessageContent): string {
   }).join('\n');
 }
 
-function formatTimestamp(epochSeconds: number): string {
-  if (!Number.isFinite(epochSeconds)) return '';
+function formatTimestamp(epochSeconds: number | null): string {
+  if (epochSeconds === null || !Number.isFinite(epochSeconds)) return '';
   return new Date(epochSeconds * 1000).toISOString();
 }
 
@@ -435,7 +435,7 @@ export function conversationToPdf(data: ConversationExport): Blob {
       pdfText('ASTRA', 70, 809, { color: PDF_COLORS.text, font: 'bold', size: 12 }),
       pdfText('CONVERSATION EXPORT', 70, 792, { color: PDF_COLORS.muted, font: 'mono', size: 7 }),
       pdfText(pdfSafe(sessionTitle(data.session)).slice(0, 56), 30, 746, { color: PDF_COLORS.text, font: 'bold', size: 15 }),
-      pdfText(`${data.session.source.toUpperCase()}  /  ${pdfSafe(data.session.model ?? 'UNKNOWN MODEL')}`.slice(0, 80), 30, 732, { color: PDF_COLORS.muted, font: 'mono', size: 7 }),
+      pdfText(`${(data.session.source || 'unknown').toUpperCase()}  /  ${pdfSafe(data.session.model ?? 'UNKNOWN MODEL')}`.slice(0, 80), 30, 732, { color: PDF_COLORS.muted, font: 'mono', size: 7 }),
     ];
     cursorY = 710;
   };

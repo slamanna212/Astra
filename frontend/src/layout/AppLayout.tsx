@@ -4,9 +4,8 @@ import { notifications } from '@mantine/notifications';
 import { spotlight } from '@mantine/spotlight';
 import { IconCheck, IconChevronLeft, IconLogout, IconPlus, IconSearch, IconSettings } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, Suspense, useEffect } from 'react';
+import { Fragment, Suspense, useEffect, useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { apiFetch } from '../api/client';
 import { getHealth, logout } from '../api/auth';
 import { useDocumentTitle } from './useDocumentTitle';
 import { useTurnNotifications } from './useTurnNotifications';
@@ -17,9 +16,9 @@ import { BotAvatar } from '../components/BotAvatar';
 import { BrandMark } from '../components/BrandMark';
 import { SearchSpotlight } from '../components/SearchSpotlight';
 import { applyChromeColor } from '../lib/profileChrome';
-import { currentProfile, profileQueryKey, switchProfile } from '../lib/profileScope';
+import { currentProfile, switchProfile } from '../lib/profileScope';
 import { CHAT_FONT_SIZES, useUiPreferences } from '../lib/uiPreferences';
-import type { Task } from '../pages/chats/turnIdentity';
+import { countRunStates, useActiveTurns } from '../pages/chats/useActiveTurns';
 import classes from './AppLayout.module.css';
 import { usePageContextAction, usePhoneHeaderTitle, type ContextAction } from './contextAction';
 import { matchNavItem, NAV_GROUPS, NAV_ITEMS } from './navItems';
@@ -176,13 +175,10 @@ export function AppLayout() {
     staleTime: Infinity,
   });
 
-  // Task center's own query (same key, same 5s cadence): drives the sand "needs you" dot.
-  const tasks = useQuery({
-    queryKey: profileQueryKey(['tasks'] as const),
-    queryFn: ({ signal }) => apiFetch<{ active: Task[]; history: Task[] }>('/tasks', { signal }),
-    refetchInterval: 5000,
-  });
-  const waiting = tasks.data?.active.filter((task) => task.status === 'waiting').length ?? 0;
+  // The sand "needs you" dot: the same in-memory active-turns poll as the tab title and the chat
+  // list (one shared cache entry), not the Task center's heavier history query.
+  const runStates = useActiveTurns({ background: true });
+  const { waiting } = useMemo(() => countRunStates(runStates), [runStates]);
 
   const activeNavItem = matchNavItem(location.pathname);
   const inDetail = Boolean(activeNavItem?.hasDetail && location.pathname.length > activeNavItem.to.length + 1);

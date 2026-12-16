@@ -7,6 +7,7 @@ const base: ProfileSummary = {
   name: 'writer',
   title: 'Copy Editor',
   description: '',
+  credentials_ready: true,
   role: null,
   avatar_url: null,
   has_avatar: false,

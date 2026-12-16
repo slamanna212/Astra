@@ -8,6 +8,7 @@ const base: ProfileSummary = {
   name: 'default',
   title: 'Home',
   description: '',
+  credentials_ready: true,
   role: null,
   avatar_url: null,
   has_avatar: false,

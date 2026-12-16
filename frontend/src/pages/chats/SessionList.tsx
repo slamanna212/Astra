@@ -316,7 +316,7 @@ export function SessionList({ selectedId }: { selectedId?: string }) {
           sawPinnedHeader = true;
         }
       } else {
-        const lastActivity = session.last_activity_at ?? session.started_at;
+        const lastActivity = session.last_activity_at ?? session.started_at ?? 0;
         const label = formatGroupDate(lastActivity, now);
         if (label !== lastDateLabel) {
           out.push({ kind: 'group-header', label, topIndex });

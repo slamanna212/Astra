@@ -1,14 +1,12 @@
 import { buildUrl } from '../api/client';
 import { Citation } from './Citation';
 import { Code, Table, Text } from '@mantine/core';
-import { isValidElement, lazy, memo, Suspense, useMemo, type ReactNode } from 'react';
+import { isValidElement, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
 import { CODE_PAGE_CHARS } from '../lib/highlightWindow';
+import { loadMath, loadedMath, mayContainMath, type MathPlugins } from '../lib/mathPlugins';
 import { rehypeFreshText } from '../lib/rehypeFreshText';
-import 'katex/dist/katex.min.css';
 import classes from './Markdown.module.css';
 
 type MarkdownNode = {
@@ -171,7 +169,27 @@ function PlainPre({ children }: { children?: ReactNode }) {
 
 const components: Components = { ...baseComponents, pre: RichPre };
 const streamingComponents: Components = { ...baseComponents, pre: PlainPre };
-const rehypePlugins = [rehypeKatex];
+
+/** Math support (remark-math + KaTeX, ~260 kB) for text that may contain math, fetched on first
+ * need. Until it arrives the text renders without math parsing; it re-renders once loaded. */
+function useMathPlugins(text: string): MathPlugins | null {
+  const needed = mayContainMath(text);
+  const [plugins, setPlugins] = useState<MathPlugins | null>(loadedMath);
+  useEffect(() => {
+    if (!needed || plugins) return;
+    let live = true;
+    loadMath().then(
+      (loaded) => {
+        if (live) setPlugins(loaded);
+      },
+      () => {}, // stays plain text; the next render that needs math retries the fetch
+    );
+    return () => {
+      live = false;
+    };
+  }, [needed, plugins]);
+  return needed ? plugins : null;
+}
 
 export const Markdown = memo(function Markdown({
   children,
@@ -187,10 +205,14 @@ export const Markdown = memo(function Markdown({
   /** While streaming: source offsets where each appended chunk began, so new text can fade in. */
   chunkStarts?: number[];
 }) {
-  const remarkPlugins = useMemo(() => [remarkGfm, remarkMath, remarkHermesMedia(sessionId)], [sessionId]);
+  const math = useMathPlugins(children);
+  const remarkPlugins = useMemo(
+    () => [remarkGfm, ...(math ? [math.remark] : []), remarkHermesMedia(sessionId)],
+    [math, sessionId],
+  );
   const activeRehypePlugins = useMemo(
-    () => (streaming && chunkStarts ? [rehypeKatex, rehypeFreshText(chunkStarts)] : rehypePlugins),
-    [streaming, chunkStarts],
+    () => [...(math ? [math.rehype] : []), ...(streaming && chunkStarts ? [rehypeFreshText(chunkStarts)] : [])],
+    [math, streaming, chunkStarts],
   );
   return (
     <div className={classes.root}>

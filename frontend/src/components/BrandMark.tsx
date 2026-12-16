@@ -1,5 +1,5 @@
 /**
- * The Astra star mark: the app's only gradient (DESIGN_LANGUAGE.md §6), used in the header
+ * The Astra star mark: the app's only gradient (DESIGN.md), used in the header
  * and as the agent avatar in transcripts.
  */
 export function BrandMark({ size = 24 }: { size?: number }) {

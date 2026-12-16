@@ -9,6 +9,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -25,6 +27,7 @@ from astra.config import Settings
 class ProfileWorker:
     def __init__(self, settings: Settings):
         self.settings = settings
+        self._http: httpx.AsyncClient | None = None
         self.directory = tempfile.TemporaryDirectory(prefix="astra-")
         self.socket_path = Path(self.directory.name) / "api"
         home = str(settings.hermes_home)
@@ -60,13 +63,26 @@ class ProfileWorker:
                 stdin=subprocess.DEVNULL,
             )
 
-    def client(self):
-        return httpx.AsyncClient(
-            transport=httpx.AsyncHTTPTransport(uds=str(self.socket_path)),
-            base_url="http://worker",
-            trust_env=False,
-            timeout=httpx.Timeout(60, read=None),
-        )
+    @asynccontextmanager
+    async def client(self) -> AsyncIterator[httpx.AsyncClient]:
+        """The worker's pooled client: every proxied request reuses its socket connections.
+
+        Created on first use on the serving event loop and closed by ``aclose``; leaving the
+        ``async with`` does not close it.
+        """
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                transport=httpx.AsyncHTTPTransport(uds=str(self.socket_path)),
+                base_url="http://worker",
+                trust_env=False,
+                timeout=httpx.Timeout(60, read=None),
+            )
+        yield self._http
+
+    async def aclose(self) -> None:
+        http, self._http = self._http, None
+        if http is not None:
+            await http.aclose()
 
     @property
     def chat(self):

@@ -1,4 +1,4 @@
-"""Regenerate the dev workspace fixture used by the Files browser (BUILD-SPEC §5.6, Phase 1).
+"""Regenerate the dev workspace fixture used by the Files browser.
 
     uv run python scripts/make_dev_workspace.py
 

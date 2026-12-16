@@ -190,6 +190,43 @@ def test_logout_clears_and_revokes(authed: TestClient) -> None:
     assert authed.get("/api/auth/me").status_code == 401
 
 
+def test_logout_revocation_survives_restart(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "astra-data"
+    first = make_client(data_dir=data_dir)
+    login(first)
+    stolen = first.cookies.get(COOKIE_NAME)
+    assert first.post("/api/auth/logout", headers=CSRF).status_code == 204
+    assert (data_dir / "auth.sqlite3").is_file()
+
+    # A fresh process (new app, new in-memory state) must still refuse the logged-out cookie.
+    second = make_client(data_dir=data_dir)
+    second.cookies.set(COOKIE_NAME, stolen)
+    assert second.get("/api/auth/me").status_code == 401
+
+
+def test_revocation_store_prunes_expired(tmp_path: Path) -> None:
+    from astra.auth import RevokedNonces, SessionToken
+
+    path = tmp_path / "auth.sqlite3"
+    store = RevokedNonces(path)
+    now = int(time.time())
+    store.revoke(SessionToken(issued_at=now - 100, expires_at=now - 1, nonce="old"))
+    store.revoke(SessionToken(issued_at=now, expires_at=now + 3600, nonce="live"))
+    reloaded = RevokedNonces(path)
+    assert reloaded.is_revoked(SessionToken(now, now + 3600, "live"))
+    assert not reloaded.is_revoked(SessionToken(now - 100, now - 1, "old"))
+
+
+def test_security_headers_on_api_and_errors(client: TestClient) -> None:
+    for resp in (client.get("/api/health"), client.get("/api/sessions")):
+        assert resp.headers["x-frame-options"] == "DENY"
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert resp.headers["referrer-policy"] == "same-origin"
+        assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
+
+
 def test_logout_without_session_is_harmless(client: TestClient) -> None:
     assert client.post("/api/auth/logout", headers=CSRF).status_code == 204
 

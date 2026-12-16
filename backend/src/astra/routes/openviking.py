@@ -1,4 +1,4 @@
-"""Safe read-only OpenViking inspector routes (BUILD-SPEC §5.5)."""
+"""Safe read-only OpenViking inspector routes."""
 from __future__ import annotations
 
 import asyncio
@@ -6,14 +6,15 @@ from collections.abc import Awaitable
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from astra.deps import Ctx
 from astra.openviking import OpenVikingUnavailable
+from astra.wire import WireModel
 
 router = APIRouter(prefix="/api/openviking", tags=["openviking"])
 
-class SearchRequest(BaseModel):
+class SearchRequest(WireModel):
     query: str = Field(min_length=1, max_length=2000)
     mode: Literal["fast", "deep"] = "fast"
     target_uri: str | None = Field(default=None, max_length=2000)
