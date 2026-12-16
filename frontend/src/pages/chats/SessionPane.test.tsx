@@ -109,8 +109,9 @@ describe('conversation stream updates', () => {
       act(() => stream.emit('started', { operation: 'chat' }));
       invalidate.mockClear();
       await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
+      // Only this chat's sub-agents: they are not in the chat list, so the list is not reloaded.
       expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.messages.children('s1'), exact: true });
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
 
       await act(async () => { stream.emit('done', {}); });
       invalidate.mockClear();
@@ -126,7 +127,7 @@ describe('conversation stream updates', () => {
     const { stream, queryClient } = await mount(true);
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     act(() => stream.emit('subagent', { name: 'researcher' }));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.sessions.lists() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.messages.children('s1'), exact: true });
   });
 

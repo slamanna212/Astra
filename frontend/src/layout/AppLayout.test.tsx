@@ -15,14 +15,17 @@ const profile = {
   running: false, updated_at: 1, preview: null, message_count: 0, unread: false,
 };
 
+function fetchMockCalls(): string[] {
+  return vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+}
+
 function mockApi({ waiting = 0 } = {}) {
   const fetchMock = vi.fn(async (url: string) => {
     if (url.startsWith('/api/bots')) return jsonResponse({ profiles: [profile, { ...profile, name: 'work', title: 'Work', is_default: false }] });
     if (url.startsWith('/api/health')) return jsonResponse({ status: 'ok', version: '0.21.5', state_db: { ok: true } });
-    if (url.includes('/tasks')) {
+    if (url.includes('/chat/active')) {
       return jsonResponse({
-        active: Array.from({ length: waiting }, (_, i) => ({ turn_id: `t${i}`, session_id: 's', operation: 'chat', status: 'waiting', started_at: 1, duration_ms: 1, seq: 1 })),
-        history: [],
+        turns: Array.from({ length: waiting }, (_, i) => ({ session_id: `s${i}`, operation: 'chat', waiting: true })),
       });
     }
     return jsonResponse({});
@@ -65,6 +68,8 @@ describe('AppLayout', () => {
     render(<AppLayout />, { route: '/chats' });
     expect(await screen.findByTestId('needs-you-dot')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Task center, 2 waiting' })).toBeInTheDocument();
+    // The dot reads the shared active-turns poll; the shell never polls the Task center history.
+    expect(fetchMockCalls().some((url) => url.includes('/tasks'))).toBe(false);
   });
 
   it('shows a page-registered context action instead of the fallback', async () => {

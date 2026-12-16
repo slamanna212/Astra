@@ -244,8 +244,9 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
     if (!running || !sessionId) return;
     // Child sessions may be saved after the delegation callback; some Hermes
     // versions do not emit subagent callbacks at all. Discover them during the turn.
+    // Only this chat's children: sub-agents are not in the chat list, and the list's live
+    // state comes from the active-turns poll, so the whole list is refreshed at turn end only.
     const timer = window.setInterval(() => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions.lists() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.messages.children(sessionId), exact: true });
     }, 3_000);
     return () => window.clearInterval(timer);
@@ -636,7 +637,6 @@ export default function SessionPane({ sessionId: sessionIdProp }: { sessionId?: 
       }));
       currentSource.addEventListener('subagent', tracked((event) => {
         pendingLiveEvents.current.push({ kind: 'subagent', data: parseLiveActivityData((event as MessageEvent).data) });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sessions.lists() });
         void queryClient.invalidateQueries({ queryKey: queryKeys.messages.children(sessionId), exact: true });
         schedule();
       }));

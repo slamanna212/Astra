@@ -19,6 +19,8 @@ export default defineConfig({
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'router', test: /node_modules[\\/](react-router|cookie|set-cookie-parser)[\\/]/ },
             { name: 'query', test: /node_modules[\\/]@tanstack[\\/](query-core|react-query)[\\/]/ },
+            // Shared by markdown math and Mermaid (both lazy): one copy, fetched by whichever is first.
+            { name: 'katex', test: /node_modules[\\/]katex[\\/]/ },
           ],
         },
       },

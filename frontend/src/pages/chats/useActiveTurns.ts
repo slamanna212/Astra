@@ -16,8 +16,17 @@ const BACKGROUND_POLL_MS = 10_000;
  * `background: true` keeps polling (slowly) while the tab is hidden; same query key, so every
  * observer shares one cache entry and the chat list's chips and the tab title agree.
  */
-export function useActiveTurns({ background = false }: { background?: boolean } = {}): ReadonlyMap<string, RunState> {
-  const { data } = useQuery({
+export function useActiveTurns(options: { background?: boolean } = {}): ReadonlyMap<string, RunState> {
+  return useActiveTurnsQuery(options).runStates;
+}
+
+/** {@link useActiveTurns} plus whether the first poll has answered (an empty map before then
+    means "unknown", not "nothing running"). */
+export function useActiveTurnsQuery({ background = false }: { background?: boolean } = {}): {
+  runStates: ReadonlyMap<string, RunState>;
+  loaded: boolean;
+} {
+  const { data, isSuccess } = useQuery({
     queryKey: queryKeys.chat.active(),
     queryFn: ({ signal }) => getActiveTurns(signal),
     refetchInterval: background
@@ -25,10 +34,11 @@ export function useActiveTurns({ background = false }: { background?: boolean } 
       : ACTIVE_POLL_MS,
     refetchIntervalInBackground: background,
   });
-  return useMemo(
+  const runStates = useMemo(
     () => new Map((data?.turns ?? []).map((t) => [t.session_id, t.waiting ? 'waiting' : 'running'] as const)),
     [data],
   );
+  return { runStates, loaded: isSuccess };
 }
 
 /** Running / needs-you totals (the chat list's filter chips, the tab title). */

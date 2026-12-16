@@ -1,4 +1,4 @@
-import { render as testingLibraryRender, screen } from '@testing-library/react';
+import { render as testingLibraryRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -80,11 +80,18 @@ describe('Markdown', () => {
     expect(screen.getByText('not a diagram')).toBeInTheDocument();
   });
 
-  it('renders inline and display math with KaTeX', () => {
+  it('renders inline and display math with KaTeX', async () => {
     const { container } = render(<Markdown>{'Inline $E = mc^2$\n\n$$\n\\int_0^1 x^2 dx\n$$'}</Markdown>);
 
-    expect(container.querySelector('.katex')).toBeInTheDocument();
+    // KaTeX is fetched on first need, then the text re-renders with math.
+    await waitFor(() => expect(container.querySelector('.katex')).toBeInTheDocument());
     expect(container.querySelector('.katex-display')).toBeInTheDocument();
+  });
+
+  it('does not fetch math support for text without a dollar sign', async () => {
+    const math = await import('../lib/mathPlugins');
+    expect(math.mayContainMath('plain *markdown* with no math')).toBe(false);
+    expect(math.mayContainMath('costs $5')).toBe(true);
   });
 
   it('opens links in a new tab with a safe rel', () => {
