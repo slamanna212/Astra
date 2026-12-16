@@ -14,6 +14,7 @@ import {
   stepName,
   summarizeToolNames,
   toolArgumentPreview,
+  toolCategory,
   toolTitle,
 } from '../../../lib/toolDisplay';
 import { effectiveStatus, type ActivityBlock, type NoticeItem, type ThoughtItem, type ToolItem, type ToolStatus } from '../../../lib/turnBlocks';
@@ -241,13 +242,21 @@ type Row =
   | { kind: 'run'; key: string; items: ToolItem[] }
   | { kind: 'thought'; key: string; item: ThoughtItem };
 
-/** Thoughts and tool calls in order, with consecutive calls to one tool folded into a run. */
+/**
+ * Thoughts and tool calls in order, with consecutive calls to one tool folded into a run.
+ * Command tools (terminal, execute_code, …) never fold: each call keeps its own row so its
+ * target preview (the command) stays readable (DESIGN.md §6.2).
+ */
 function buildRows(block: ActivityBlock): Row[] {
   const rows: Row[] = [];
   for (const item of block.items) {
     if (item.kind === 'notice') continue;
     if (item.kind === 'thought') {
       rows.push({ kind: 'thought', key: item.key, item });
+      continue;
+    }
+    if (toolCategory(item.name) === 'command') {
+      rows.push({ kind: 'tool', key: item.key, item });
       continue;
     }
     const last = rows[rows.length - 1];

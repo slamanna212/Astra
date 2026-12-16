@@ -190,7 +190,7 @@ Tool activity renders as **one step card per activity group**:
 - Tool rows below the header: a grid of `14px auto minmax(0,1fr) auto` with 10px gaps, padded 8px 14px, separated by a 1px `--astra-divider` top border. Each row is status icon · tool name (13/500, `--astra-text`) · target (mono 11.5, dim, ellipsis) · duration (mono 11, dim).
 - Status lives on the icon only: green check, red ×, teal dot for running. A running row gets a faint teal row fill (`--astra-running-row`), and its duration turns `--astra-primary-text`. A failed row shows the short error word (`forbidden`) in danger colour in place of the duration.
 - The card shows the last 6 rows. Earlier rows collapse into a "+N earlier steps" row.
-- **Repeated tools collapse into runs.** Consecutive calls to the same tool become one row: `read_file ×63 · 14s`, with `· 2 failed` in danger colour if any failed.
+- **Repeated tools collapse into runs.** Consecutive calls to the same tool become one row: `read_file ×63 · 14s`, with `· 2 failed` in danger colour if any failed. Command tools (`toolCategory() === 'command'`: `terminal`, `execute_code`, `bash`, `exec_command`, `process`) are the exception: they never fold, so each command call keeps its own row with its command preview in Standard mode.
 - When a finished saved turn is collapsed, its group is one line: check · `4 steps` · tool names (mono) · total duration · chevron.
 - Activity display (Clean / Standard / Diagnostic) is a `SegmentedControl` in the chat header on desktop and in the Chat options sheet on phone. Settings → Chat sets the default; the header choice is a per-chat override.
   - **Clean**: a single summary line (`11 steps · 1 failed · 12.4s ›`) and the answer.
