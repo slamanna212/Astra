@@ -3,34 +3,6 @@ import type { components } from './generated/schema';
 
 type Schemas = components['schemas'];
 
-export type ChatStreamEvent =
-  | { type: 'state' | 'started'; running: boolean; recovery_available?: boolean; operation?: ChatActiveTurn['operation'] }
-  | { type: 'delta'; text: string; tps?: number }
-  | { type: 'reasoning'; text: string; tps?: number }
-  /** A complete mid-turn narration message (Codex commentary) that did not stream as `delta`. */
-  | { type: 'commentary'; text: string }
-  | { type: 'tool'; args: string[] }
-  | { type: 'clarify'; id: number; question: string; choices: unknown[] | null }
-  | { type: 'approval'; request_id: string; command?: string; description?: string; pattern_keys?: string[] }
-  | { type: 'status'; kind: 'status' | 'compacting' | 'compacted'; message: string }
-  | { type: 'compaction'; phase: 'done'; before_messages?: number; after_messages?: number; focus_topic?: string | null }
-  /** Coarse progress before and between model calls; `model`/`model_done` bracket each request. */
-  | { type: 'phase'; phase: 'preparing' | 'history' | 'context' | 'model' | 'model_done'; label: string }
-  | {
-      type: 'subagent';
-      event: string;
-      subagent_id?: string;
-      child_session_id?: string;
-      goal?: string;
-      tool_name?: string;
-      preview?: string;
-      status?: string;
-      summary?: string;
-      tool_count?: number;
-      duration_seconds?: number;
-    }
-  | { type: 'done' | 'cancel' | 'error'; message?: string; error_type?: string; recovery_available?: boolean; late_steer?: string | null; tps?: number; output_tokens?: number };
-
 export type ChatModelOption = Schemas['ChatModelOption'];
 
 export type ChatOptions = Schemas['ChatOptions'];
