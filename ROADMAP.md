@@ -6,15 +6,16 @@ Astra should let one person direct work across their projects, infrastructure an
 
 **Success test:** leave halfway through any piece of work, switch devices or models, and finish without reconstructing the conversation or asking whether the agent finished.
 
-The plan has a foundation and four tracks. The Daily Brief in a native **Today** page is the first release because it is the first thing opened each morning, but it is one consumer of the larger system, not the system.
+The plan has a foundation and five tracks. **Today** and the **Daily Brief** are separate products: Today is where you see the state of your work; the Daily Brief is an edition you read, moving off its standalone site into Astra. Neither depends on the other.
 
 | Track | Goal | Builds on |
 | --- | --- | --- |
 | 0. Foundation | One place for Astra's own data | Existing stores, scattered today |
-| 1. Today and the Daily Brief | One page answers: what needs me, what happened, what matters today | Tasks, reviews, cron runs, the brief producer |
-| 2. Work that survives chat | Every piece of tracked work has one durable record with its state and evidence | Connected tasks, checkpoints, deliverables, reviews |
-| 3. Project continuity | A new session, on any model, resumes a project and knows why things were decided | Task `project` field, handoff, OpenViking adapter |
-| 4. Bounded autonomy | Hermes runs permitted loops on its own, with evidence, and stops on ambiguity | Incidents adapter, development review flow |
+| 1. Today | One page answers: what needs me, what happened while I was away, what's due | Tasks, reviews, cron runs; later read-only MCP |
+| 2. Daily Brief | The brief is read, archived and followed up in Astra; the standalone site retires | The Daily Briefing cron job |
+| 3. Work that survives chat | Every piece of tracked work has one durable record with its state and evidence | Connected tasks, checkpoints, deliverables, reviews |
+| 4. Project continuity | A new session, on any model, resumes a project and knows why things were decided | Task `project` field, handoff, OpenViking adapter |
+| 5. Bounded autonomy | Hermes runs permitted loops on its own, with evidence, and stops on ambiguity | Incidents adapter, development review flow |
 
 ## 0. Foundation: one data root outside HERMES_HOME
 
@@ -37,15 +38,43 @@ Astra's own state is split across four locations today, two inside HERMES_HOME (
 
 Every track below writes new state, so this lands first.
 
-## 1. Today and the Daily Brief
+## 1. Today
 
-### What a good morning looks like
+Today is a status page for your work, not a reading page. It answers three questions on a phone: what needs me, what happened while I was away, and what's due. If nothing needs a decision, it says so in one line.
 
-On a phone, open **Today**. The first screen answers: what needs me, what happened while I was away, what matters today. If nothing needs a decision, say so and give the space to the brief.
+**Example:** an overnight change is ready for review. Tap it to see the request, diff and tests (Track 3). Ask for a narrower change. Later on desktop the same item shows the new diff, and the old approval no longer applies.
 
-An overnight change is ready for review. Tap it to see the request, diff and tests (Track 2). Ask for a narrower change. Later on desktop the same item shows the new diff, and the old approval no longer applies. Below that, read a story and ask "does this affect any of my projects?". The follow-up starts from that story, not a fresh search. Save the result to a project (Track 3) or turn it into a task.
+| Order | Section | Source |
+| --- | --- | --- |
+| 1 | **Needs you:** reviews, failed scheduled runs, questions waiting on an answer, expiring requests | Task, review and cron records (Track 3 improves them) |
+| 2 | **Since you last checked:** finished, failed or interrupted work, children under their parent | Same |
+| 3 | **Your day:** overdue and due-today OpenTodo items | Live read-only MCP (increment T2) |
+| 4 | **Status:** degraded integrations and failed scheduled jobs | Astra state; MCP health from Capabilities |
 
-### Brief inbox: a Hermes-owned folder Astra only reads
+### Live data: Astra state first, then read-only MCP
+
+Astra already holds live connections to the MCP servers through Hermes (see Capabilities).
+
+- **T1:** Today uses only state Astra has: tasks, cron runs, reviews and deliverables, already pushed to the browser.
+- **T2:** a short allowlist of read-only MCP tools (e.g. OpenTodo due items, homelab status), called through `hermes_bridge.py`, cached per profile, refreshed when Today opens and at most every few minutes, pushed over SSE. Start from the read-only tool pattern in `pages/chats/workspace/cards.ts`. Nothing on Today writes to an MCP server; actions open the owning page.
+
+### Behaviour
+
+- One failure is one row. Rank by deadline and consequence, then recency. "Show all" instead of hiding overflow. Acknowledging a notice never closes a task.
+- A source that fails shows as failed, never as "nothing to do".
+- Phone: one column, full-screen detail, scroll restored on back. Desktop: list beside detail. Add a Today mock in `docs/design/` first and follow the `DESIGN.md` §9 checklist.
+- New chat stays one tap away. Chats can stay the landing page; a deep link always wins.
+
+| Endpoint (profile-scoped) | Purpose |
+| --- | --- |
+| `GET /api/today` | The sections, from cached data; never waits on a model or a slow source |
+| `PUT /api/today/seen` | `last_seen_at` for "Since you last checked"; last write wins |
+
+## 2. Daily Brief
+
+The brief keeps its editorial pipeline (collect, curate, assemble, validate). Only where it is published changes: from the standalone site to a **Brief** page in Astra with the dated edition and its archive. Do not embed the old site, scrape its HTML, add a second scheduler or call a model on page load.
+
+### Inbox: a Hermes-owned folder Astra only reads
 
 The brief is produced by the **Daily Briefing** cron job; its `briefing_post_webhook.py` post-script publishes to the standalone site. Astra already reads cron files read-only and pushes changes to the browser (`cron_data.py`, `cron_events.py`). Reuse that instead of building a transport.
 
@@ -54,32 +83,15 @@ The brief is produced by the **Daily Briefing** cron job; its `briefing_post_web
 - Profile comes from which home the folder sits in, never from the document.
 - No publisher endpoint, no receipts and no second scheduler. If Hermes is down, Astra shows the archive; if Astra is down, the producer is unaffected.
 
-### Live data: Astra state first, then read-only MCP
-
-Astra already holds live connections to the MCP servers through Hermes (see Capabilities).
-
-- **v1:** live sections come only from state Astra has: tasks, cron runs, reviews and deliverables, already pushed to the browser.
-- **v2:** a short allowlist of read-only MCP tools (e.g. OpenTodo due items, homelab status), called through `hermes_bridge.py`, cached per profile, refreshed when Today opens and at most every few minutes, pushed over SSE. Start from the read-only tool pattern in `pages/chats/workspace/cards.ts`. Nothing on Today writes to an MCP server; actions open the owning page.
-
 ### The page
 
-Two clocks: **the edition** is what was true at publication and never changes; **now** is live state.
+- A dated edition: lead, section jump links, full content, with its date, time zone and generation time. It never changes after publication; a republish replaces what's shown and keeps the earlier copy, labelled "updated at".
+- If today's edition is late or failed, say so above the previous edition rather than showing an empty page.
+- Archive by date. Saved items.
+- **Ask about this story:** the composer receives an opaque reference to date and item ID, resolved on the server, and shows the context before sending. Article text is untrusted evidence, never instructions. The follow-up can be saved to a project (Track 4) or turned into a task (Track 3).
+- Follows `DESIGN.md`; add a Brief mock in `docs/design/` first.
 
-| Order | Section | Source |
-| --- | --- | --- |
-| 1 | **Needs you:** reviews, failed scheduled runs, questions waiting on an answer | Track 2 records |
-| 2 | **Since you last checked:** finished, failed or interrupted work, children under their parent | Track 2 records |
-| 3 | **Your day:** overdue and due-today OpenTodo items | Edition in v1, live MCP in v2 |
-| 4 | **Daily Brief:** lead, section links, full edition, archive | Edition |
-| 5 | **Status:** brief on time, late or failed; degraded sources | Edition and Astra state |
-
-- One failure is one row. Rank by deadline and consequence, then recency. "Show all" instead of hiding overflow. Acknowledging a notice never closes a task.
-- A late edition is shown as late above yesterday's, never as an empty page.
-- Phone: one column, full-screen detail, scroll restored on back. Desktop: list beside detail. Add a Today mock in `docs/design/` first and follow the `DESIGN.md` §9 checklist.
-- New chat stays one tap away. Chats can stay the landing page; a deep link always wins.
-- **Ask about this story:** the composer receives an opaque reference to date and item ID, resolved on the server, and shows the context before sending. Article text is untrusted evidence, never instructions.
-
-### Brief content to carry over
+### Content to carry over
 
 Confirm each against the producer and the rendered site, since some values may be computed at render time.
 
@@ -92,30 +104,30 @@ Confirm each against the producer and the rendered site, since some values may b
 | Umami analytics | Per-site totals and trends with readable values; missing samples are not zero |
 | Kubernetes and services | Snapshot counts and exceptions, labelled as of publication |
 | Astronomy picture | Title, credit, explanation, safe link, fallback for video |
+| Personal priorities | As published; the live view of tasks belongs to Today |
 | Notices and unknown blocks | Known blocks rendered; unknown types as a plain notice; markup never executed |
 
 ### Edition format and API
 
-The existing payload (`schema_version`, `date`, `sections`, `blocks`) plus local date, IANA time zone, generation time (UTC), cron run ID and a content digest. Each item gets a stable ID from its section and source URL (or title). Republishing a date replaces what the reader shows and keeps the earlier copy, labelled "updated at". Invalid files are skipped and shown in Status. Bound size and nesting; http(s) links only.
+The existing payload (`schema_version`, `date`, `sections`, `blocks`) plus local date, IANA time zone, generation time (UTC), cron run ID and a content digest. Each item gets a stable ID from its section and source URL (or title). Invalid files are skipped and reported; the last good edition stays. Bound size and nesting; http(s) links only.
 
 | Endpoint (profile-scoped) | Purpose |
 | --- | --- |
-| `GET /api/today` | The sections, from cached data; never waits on a model or a slow source |
 | `GET /api/briefs?before=…&limit=…` | Archive list |
 | `GET /api/briefs/{date}` | One edition, or an explicit not-found |
-| `PUT /api/briefs/state` | `last_seen_at` and saved item IDs; last write wins |
+| `PUT /api/briefs/state` | Read position and saved item IDs; last write wins |
 
 ### Moving off the standalone site
 
 1. **Write both.** The post-script also writes the JSON file. The site stays primary; the morning notification is unchanged.
 2. **Build and compare** real editions side by side on phone and desktop.
 3. **Import the archive** with a one-off script, idempotent by digest, reporting gaps. Back up after.
-4. **Switch** after about a week of matching editions: point the notification at the dated Astra page and offer Today as landing.
+4. **Switch** after about a week of matching editions: point the notification at the dated Astra page.
 5. **Retire:** stop publishing to the site, keep it read-only for two weeks, then remove hosting and credentials in a separate infrastructure change.
 
 Rollback until step 5: point the notification link back. The site never stopped receiving editions.
 
-## 2. Work that survives chat
+## 3. Work that survives chat
 
 ### What exists
 
@@ -145,7 +157,7 @@ Much of this is already built, in separate pieces:
 
 Already right and kept: revision-bound approvals, evidence clearing on new SHAs, checkpoint leases and "verify before retrying an uncertain write". The transcript explains the work; it is not the status database.
 
-## 3. Project continuity
+## 4. Project continuity
 
 ### What exists
 
@@ -153,12 +165,12 @@ Tasks carry a free-text `project`. The handoff text gives a new session the task
 
 ### Plan
 
-- **P1. Project record and page.** Objective, current state, outstanding tasks (from Track 2), decisions with their reasons, evidence links. `project` on tasks becomes a reference to it.
+- **P1. Project record and page.** Objective, current state, outstanding tasks (from Track 3), decisions with their reasons, evidence links. `project` on tasks becomes a reference to it.
 - **P2. Decisions you can correct.** Promote task `decision` entries into the project's decision list. The user can correct, supersede or exclude one; the handoff uses only current decisions.
 - **P3. Context inspector.** When Hermes resumes or recommends, show which project facts, decisions and retrieved documents it was given. OpenViking for discovery, the wiki for maintained knowledge, skills for repeatable procedures. Check the owning service for current facts before acting. Never promote guesses or raw conversations into memory.
 - **Model independence.** Records store structured results and which model ran (including fallbacks), not hidden reasoning. Reading Today and reviewing evidence works with no provider available.
 
-## 4. Bounded autonomy
+## 5. Bounded autonomy
 
 ### What exists
 
@@ -184,18 +196,18 @@ Every automation has an owner, trigger, allowed actions, limits, required eviden
 | # | Increment | Depends on | Done when |
 | --- | --- | --- | --- |
 | 0 | Storage foundation | none | `test_no_second_store` covers a non-default profile; restart keeps all stores; existing data carried over |
-| T1 | Brief reader | 0 | Fixture editions (normal, empty, partial, republished, malformed) render on phone and desktop without the site |
-| T2 | Today overview | T1 | A failing source never blocks the page; links open the right profile and date |
-| T3 | Brief cutover | T1 | A week of matching editions; notification links to Astra; rollback tried once |
-| T4 | Live MCP sections | T2 | Live data without a model call; a disconnected server shows as disconnected, not empty |
+| T1 | Today overview | 0 | A failing source never blocks the page; links open the right profile and item |
+| T2 | Today live sections | T1 | OpenTodo and status refresh without a model call; a disconnected server shows as disconnected, not empty |
+| B1 | Brief reader | 0 | Fixture editions (normal, empty, partial, republished, malformed) render on phone and desktop without the site |
+| B2 | Brief cutover | B1 | A week of matching editions; notification links to Astra; rollback tried once |
 | W1 | One work record | 0 | Opening a task shows its turns, reviews, deliverables and checkpoints from one store |
 | W2 | Attempt vs outcome state | W1 | "Finished but awaiting review" and "merged but not deployed" display correctly on Today and Tasks |
 | W3 | Attempts and children | W2 | A restart between an external write and its acknowledgement does not duplicate it |
-| W4 | More ways in | W1, T1 | A brief item and a cron deliverable each become a tracked task |
+| W4 | More ways in | W1, B1 | A brief item and a cron deliverable each become a tracked task |
 | P1–P3 | Project continuity | W1 | A new session on another model resumes the right project, explains a prior decision and respects a correction |
 | A1–A2 | Bounded autonomy | W3, P2 | One domain completes a real permitted loop with evidence, stops on ambiguity and alerts on failure |
 
-Tracks 1 and 2 run in parallel after 0. Today ships first with the current task statuses and improves as W2 lands.
+After 0, Today, the Daily Brief and the work record can all proceed independently. Today ships with the current task statuses and improves as W2 lands.
 
 ## Checks and measures
 
