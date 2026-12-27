@@ -12,7 +12,7 @@ from astra.chat import ChatManager
 
 
 def manager(root):
-    return ChatManager(SimpleNamespace(hermes_home=root, data_dir=root / "astra-ui"))
+    return ChatManager(SimpleNamespace(hermes_home=root / "hermes", work_db=root / "work.sqlite3"))
 
 
 async def crash(root):

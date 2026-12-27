@@ -5,7 +5,6 @@ import re
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
-from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
@@ -34,6 +33,7 @@ class Proposal(WireModel):
         return sorted(set(paths))
 
     repo: str = Field(pattern=r"^slamanna212/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$")
+    task: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,159}$")
     base: str
     head: str
     title: str = Field(min_length=1, max_length=200)
@@ -155,6 +155,7 @@ def pull(client, p, base=None, head=None):
         or obj["head"]["repo"]["full_name"] != p.repo
         or obj["base"]["repo"]["full_name"] != p.repo
         or (head and obj["head"]["sha"] != head)
+        or (base and obj["base"]["sha"] != base)
     ):
         raise HTTPException(
             409, f"PR #{p.pr} doesn't match {p.head} → {p.base} at the reviewed commit"
@@ -224,7 +225,11 @@ def compare(p):
             return base, head, files, blockers
 
 
-def create_pr(p, base, head):
+class NoWrite(HTTPException):
+    """Review is stale, but no remote mutation was attempted."""
+
+
+def create_pr(p, base, head, review_id):
     with github(p) as client:
         existing = (
             client.get(
@@ -236,9 +241,9 @@ def create_pr(p, base, head):
         if existing:
             raise HTTPException(409, "PR already exists for this branch pair")
         if ref(client, p.base) != base or ref(client, p.head) != head:
-            raise HTTPException(409, "Branches changed. Review the new diff.")
+            raise NoWrite(409, "Branches changed. Review the new diff.")
         # GitHub requires a branch, not a SHA. Never open against the moving source.
-        branch = "astra/review-" + uuid4().hex
+        branch = "astra/review-" + review_id
         name = "refs/heads/" + branch
         pinned = client.post("git/refs", json={"ref": name, "sha": head}).raise_for_status().json()
         if (
@@ -271,10 +276,10 @@ def create_pr(p, base, head):
         return f"https://github.com/{p.repo}/pull/{int(pull['number'])}"
 
 
-def comment(p, body):
+def comment(p, body, base, head):
     """Post review notes on the open PR. Returns the comment URL."""
     with github(p) as client:
-        pull(client, p)
+        pull(client, p, base, head)
         made = client.post(f"issues/{p.pr}/comments", json={"body": body}).raise_for_status().json()
         return str(made["html_url"])
 
@@ -284,7 +289,7 @@ def merge_pr(p, base, head):
     with github(p) as client:
         if ref(client, p.head) != head:
             raise HTTPException(409, "The PR has new commits. Review the new diff.")
-        obj = pull(client, p, head=head)
+        obj = pull(client, p, base, head)
         if obj.get("mergeable") is False:
             raise HTTPException(
                 409, f"PR #{p.pr} has conflicts with {p.base}. Update the branch first."
@@ -309,4 +314,59 @@ def merge_pr(p, base, head):
         result.raise_for_status()
         if not result.json().get("merged"):
             raise HTTPException(409, "GitHub didn't confirm the merge. Check the PR.")
-        return f"https://github.com/{p.repo}/pull/{p.pr}", str(result.json()["sha"])
+        return f"https://github.com/{p.repo}/pull/{p.pr}", _merge_sha(result.json()["sha"])
+
+
+def _merge_sha(value):
+    if not re.fullmatch("[a-f0-9]{40}", value):
+        raise HTTPException(409, "Unverified merge commit")
+    return value
+
+
+def reconcile(p, base, head, review_id, body=None):
+    """Positive evidence only. An absent result may still be in flight."""
+    uncertain = HTTPException(409, "Cannot verify previous write. Check GitHub; no write retried.")
+    with github(p) as client:
+        url = f"https://github.com/{p.repo}/pull/"
+        branch = p.head
+        if p.pr:
+            obj = client.get(f"pulls/{p.pr}").raise_for_status().json()
+            if obj["number"] != p.pr:
+                raise uncertain
+        else:
+            branch = "astra/review-" + review_id
+            response = client.get(
+                "pulls", params={"state": "all", "head": "slamanna212:" + branch, "base": p.base}
+            ).raise_for_status()
+            rows = response.json()
+            if len(rows) != 1 or "next" in response.links:
+                raise uncertain
+            obj = rows[0]
+        for side, name, sha in (("head", branch, head), ("base", p.base, base)):
+            ref_data = obj[side]
+            if (
+                ref_data["repo"]["full_name"] != p.repo
+                or ref_data["ref"] != name
+                or ref_data["sha"] != sha
+            ):
+                raise uncertain
+        number = obj["number"]
+        if type(number) is not int or number < 1:
+            raise uncertain
+        url += str(number)
+        if body is not None:
+            response = client.get(
+                f"issues/{p.pr}/comments", params={"per_page": 100}
+            ).raise_for_status()
+            matches = [row for row in response.json() if row["body"] == body]
+            if len(matches) != 1 or "next" in response.links:
+                raise uncertain
+            expected = f"{url}#issuecomment-{int(matches[0]['id'])}"
+            if matches[0]["html_url"] != expected:
+                raise uncertain
+            return {"url": expected}
+        if obj.get("merged") is True and obj["state"] == "closed":
+            return {"url": url, "merged": _merge_sha(obj["merge_commit_sha"])}
+        if p.pr or obj["state"] != "open":
+            raise uncertain
+        return {"url": url}

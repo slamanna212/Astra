@@ -80,6 +80,8 @@ class ProfileContexts:
             settings = worker_settings(
                 home,
                 hermes_src=base.hermes_src,
+                data_dir=base.data_dir,
+                profile_id=name,
                 workspace_dir=home / "notes" if name == "work" else base.workspace_dir,
                 upload_max_bytes=base.upload_max_bytes,
                 cron_poll_interval_s=base.cron_poll_interval_s,

@@ -153,3 +153,31 @@ def project_history_commentary(messages: list[dict]) -> list[dict] | None:
 
 class HermesImportError(RuntimeError):
     """Raised when a required Hermes module cannot be imported."""
+
+
+def today_read(settings, source: str) -> dict:
+    """Only invoke already-connected reads in the current profile worker."""
+    import json
+    import os
+
+    name = {
+        "opentodo": "mcp__opentodo__today_summary",
+        "homelab": "mcp__homelab__get_active_alerts",
+    }[source]
+    if Path(os.environ["HERMES_HOME"]).resolve() != settings.hermes_home.resolve():
+        raise ConnectionError("Wrong worker")
+    statuses = _import("tools.mcp_tool_discovery").get_mcp_status()
+    if not any(s["name"] == source and s.get("connected") for s in statuses):
+        raise ConnectionError(source)
+    entry = _import("tools.registry").registry.get_entry(name)
+    if not entry or entry.toolset != f"mcp-{source}":
+        raise ConnectionError(source)
+    payload = json.loads(entry.handler({}))
+    if "error" in payload:
+        raise RuntimeError(source)
+    result = payload.get("structuredContent", payload.get("result"))
+    if isinstance(result, str):
+        result = json.loads(result)
+    if not isinstance(result, dict) or "error" in result:
+        raise ValueError(source)
+    return result

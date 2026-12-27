@@ -17,8 +17,24 @@ const TASK: Record<string, { status: StatusKey; label: string }> = {
 
 export const TASK_STATUSES = Object.entries(TASK).map(([value, def]) => ({ value, label: def.label }));
 
+const WORK: typeof TASK = {
+  needs_review: TASK.review!,
+  reached_stopping_point: { status: 'completed', label: 'Reached stopping point' },
+  finished: { status: 'completed', label: 'Finished' },
+  completed: { status: 'completed', label: 'Completed' },
+  failed: { status: 'failed', label: 'Failed' },
+  cancelled: { status: 'cancelled', label: 'Cancelled' },
+};
+
+export function deliveryLabel(value: string) {
+  if (value === 'merged') return 'Merged, not deployed';
+  if (value === 'pr') return 'Pull request';
+  if (value === 'local') return 'Local delivery';
+  return value ? taskStatus(value).label : '';
+}
+
 export function taskStatus(value: string) {
-  return TASK[value] ?? { status: 'queued' as StatusKey, label: value ? value[0]!.toUpperCase() + value.slice(1) : 'Open' };
+  return WORK[value] ?? TASK[value] ?? { status: 'queued' as StatusKey, label: value ? value[0]!.toUpperCase() + value.slice(1) : 'Open' };
 }
 
 const KIND: Record<string, string> = {

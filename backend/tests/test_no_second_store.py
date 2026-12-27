@@ -35,6 +35,40 @@ def _sha(path: Path) -> str:
     return h.hexdigest()
 
 
+def test_worker_private_store(tmp_path, password_hash, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    home = tmp_path / "hermes"
+    bot = home / "profiles/bot"
+    bot.mkdir(parents=True)
+    (bot / "config.yaml").touch()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    settings = Settings.from_env({
+        "HERMES_HOME": str(home), "ASTRA_PASSWORD_HASH": password_hash,
+        "ASTRA_SESSION_SECRET": "a" * 48, "ASTRA_DATA_DIR": str(tmp_path / "data"),
+    })
+    old = bot / "astra-ui"
+    old.mkdir()
+    key = hashlib.sha256(str(bot).encode()).hexdigest()[:16]
+    with sqlite3.connect(old / f"work-{key}.sqlite3") as db:
+        db.execute("CREATE TABLE work AS SELECT 's' session,'turn' token,'goal' goal")
+    before = _snapshot(home)
+    contexts = create_app(settings).state.ctx.profile_contexts
+    try:
+        worker = contexts.get("bot")
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(worker.socket_path)), timeout=15) as client:
+            assert client.get("http://localhost/api/deliverables").status_code == 200
+    finally:
+        asyncio.run(contexts.close())
+    assert _snapshot(home) == before
+    with sqlite3.connect(settings.data_dir / "profiles/bot/work.sqlite3") as db:
+        assert db.execute("SELECT goal FROM work").fetchone() == ("goal",)
+    assert not settings.work_db.exists()
+
+
 def test_app_writes_nothing_into_hermes_home(base_settings: Settings, tmp_path: Path) -> None:
     # UI-owned state (logout revocations, checkpoints) lives in ASTRA_DATA_DIR, never in
     # HERMES_HOME itself; point it outside the home so the snapshot covers everything else.

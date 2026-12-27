@@ -40,8 +40,9 @@ export function regenerateChat(
   });
 }
 
-export function stopChat(sessionId: string) {
-  return apiFetch<void>(`/chat/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' });
+export function stopChat(sessionId: string, turnId?: string) {
+  const query = turnId ? `?turn_id=${encodeURIComponent(turnId)}` : '';
+  return apiFetch<void>(`/chat/${encodeURIComponent(sessionId)}/stop${query}`, { method: 'POST' });
 }
 
 export function steerChat(sessionId: string, text: string) {

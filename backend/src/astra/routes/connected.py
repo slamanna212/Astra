@@ -4,7 +4,7 @@ import asyncio
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import ConfigDict, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints
 
 from astra.connected import TaskConflict, create_task, list_tasks, update_task
 from astra.deps import Ctx
@@ -21,6 +21,8 @@ class Create(WireModel):
     session: Session
     title: Title
     project: Project = ""
+    objective: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
+    checks: list[Title] = Field(default_factory=list, max_length=60)
 
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]

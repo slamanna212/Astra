@@ -357,8 +357,8 @@ async def stream(session_id: str, request: Request, ctx: Ctx) -> StreamingRespon
 
 
 @router.post("/chat/{session_id}/stop", status_code=204)
-async def stop(session_id: str, ctx: Ctx) -> None:
-    if not await ctx.chat.stop(session_id):
+async def stop(session_id: str, ctx: Ctx, turn_id: str | None = None) -> None:
+    if not await ctx.chat.stop(session_id, turn_id):
         raise HTTPException(status_code=409, detail="no turn is running for this session")
 
 

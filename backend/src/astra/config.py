@@ -122,6 +122,26 @@ class Settings:
     # Embedded workspace shell (astra/terminal.py). Off by default: it is arbitrary command
     # execution as the Astra user for anyone past the login.
     terminal_enabled: bool = False
+    profile_id: str = "default"
+
+    def __post_init__(self) -> None:
+        root = self.data_dir.resolve()
+        forbidden = (self.hermes_home.resolve(), (self.hermes_home / "profiles").resolve(),
+                     self.workspace_dir.resolve())
+        paths = (root / "profiles", self.profile_data_dir, self.work_db, root / "auth.sqlite3")
+        if (any(root.is_relative_to(p) for p in forbidden)
+                or any(p.is_symlink() for p in paths)
+                or not self.profile_id or self.profile_id in {".", ".."}
+                or Path(self.profile_id).name != self.profile_id):
+            raise ConfigError("Unsafe ASTRA_DATA_DIR: keep private data outside Hermes and workspace")
+
+    @property
+    def work_db(self) -> Path:
+        return self.profile_data_dir / "work.sqlite3"
+
+    @property
+    def profile_data_dir(self) -> Path:
+        return self.data_dir / "profiles" / self.profile_id
 
     @property
     def paths(self) -> HermesPaths:
@@ -155,7 +175,8 @@ class Settings:
                 raise ConfigError(f"ASTRA_HERMES_SRC={raw_src!r} is not a directory.")
 
         raw_data = (env.get("ASTRA_DATA_DIR") or "").strip()
-        data_dir = Path(raw_data).expanduser().resolve() if raw_data else hermes_home / "astra-ui"
+        state = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        data_dir = (Path(raw_data) if raw_data else state / "astra").expanduser().resolve()
 
         raw_static = (env.get("ASTRA_STATIC_DIR") or "").strip()
         static_dir = (
@@ -309,13 +330,16 @@ def worker_settings(
     workspace_dir: Path,
     upload_max_bytes: int,
     cron_poll_interval_s: float,
+    data_dir: Path,
+    profile_id: str,
 ) -> Settings:
     return Settings(
         hermes_home=home,
         hermes_src=hermes_src,
         workspace_dir=workspace_dir,
-        data_dir=home / "astra-ui",
-        static_dir=home / "astra-ui/static",
+        data_dir=data_dir,
+        profile_id=profile_id,
+        static_dir=data_dir / "profiles" / profile_id / "static",
         upload_max_bytes=upload_max_bytes,
         cron_poll_interval_s=cron_poll_interval_s,
         password_hash="",

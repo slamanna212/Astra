@@ -13,12 +13,13 @@ URL = "/api/deliverables"
 
 @pytest.fixture
 def api(tmp_path, password_hash, monkeypatch):
-    monkeypatch.setenv("ASTRA_DELIVERABLES_DIR", str(tmp_path / "store"))
     root = tmp_path / "workspace"
     root.mkdir()
+    (tmp_path / "hermes").mkdir()
     settings = Settings.from_env(
         {
-            "HERMES_HOME": str(tmp_path),
+            "HERMES_HOME": str(tmp_path / "hermes"),
+            "ASTRA_DATA_DIR": str(tmp_path / "store"),
             "ASTRA_WORKSPACE_DIR": str(root),
             "ASTRA_SESSION_SECRET": SECRET,
             "ASTRA_PASSWORD_HASH": password_hash,

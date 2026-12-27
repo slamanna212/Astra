@@ -11,7 +11,7 @@ def alert(at):
 def test_monitor(tmp_path):
     from astra.routes.incidents import ingest
 
-    settings = SimpleNamespace(hermes_home=tmp_path)
+    settings = SimpleNamespace(hermes_home=tmp_path, work_db=tmp_path / "work.sqlite3")
     path = tmp_path / ".cache/search_health_state.json"
     path.parent.mkdir()
     state = {"engine:brave": dict(alert(3), muted=True), "firecrawl:search": alert(3)}
@@ -44,7 +44,7 @@ def test_resolution(tmp_path, monkeypatch):
     path.parent.mkdir()
     path.write_text(json.dumps({"engine:test": alert(42)}))
     app = FastAPI()
-    app.state.ctx = SimpleNamespace(settings=SimpleNamespace(hermes_home=tmp_path))
+    app.state.ctx = SimpleNamespace(settings=SimpleNamespace(hermes_home=tmp_path, work_db=tmp_path / "work.sqlite3"))
     app.include_router(incidents.router)
     client = TestClient(app)
     url = "/api/incidents"

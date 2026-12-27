@@ -1,6 +1,5 @@
 """Profile-local task metadata. Never write to Hermes state or execute tracker content."""
 
-import hashlib
 import json
 import re
 import sqlite3
@@ -15,12 +14,8 @@ from astra.development import merge_evidence
 from astra.interrupted import Checkpoints
 
 
-def _path(settings, prefix="connected"):
-    profile = hashlib.sha256(str(settings.hermes_home).encode()).hexdigest()[:16]
-    return (
-        getattr(settings, "data_dir", settings.hermes_home / "astra-ui")
-        / f"{prefix}-{profile}.sqlite3"
-    )
+def _path(settings):
+    return settings.work_db
 
 
 @contextmanager
@@ -59,7 +54,29 @@ def _get(db, key):
     return json.loads(row[0]) if row else None
 
 
+def _pr_receipt(task):
+    return any(
+        re.fullmatch(
+            rf"https://github.com/{re.escape(task['repo'])}/pull/[1-9][0-9]*/?",
+            item.get("PR", ""), re.I,
+        ) and re.fullmatch(r"[0-9a-fA-F]{40}", item.get("SHA", ""))
+        for item in task["items"]
+    )
+
+
+def _outcome(task):
+    if (
+        task["status"] == "review" and task["items"] and not task.get("decision")
+        and all(i["Status"] == "done" and not i.get("Attention") for i in task["items"])
+        and (task.get("delivery") == "local" or (task.get("delivery") == "pr" and _pr_receipt(task)))
+    ):
+        return "reached_stopping_point"
+    return {"review": "needs_review", "done": "done"}.get(task["status"], "open")
+
+
 def _save(db, task):
+    if task["status"] not in ("running", "interrupted"):
+        task["outcome"] = _outcome(task)
     if "updated" in task and _get(db, task["id"]) == task:
         return task
     task["updated"] = time.time()
@@ -77,10 +94,17 @@ def _handoff(task):
         f"{_safe(task['title'])[:160]} [{task['status']}] — {done} done, {len(items) - done} remaining",
         "Do not repeat completed writes. Verify external effects before retrying; ask if uncertain.",
     ]
-    for field in ("project", "repo", "base", "delivery", "stop", "decision", "activity", "notes"):
+    for field in ("delivery", "stop", "repo", "base", "project", "decision", "activity", "notes"):
         if task.get(field):
             value = _safe(task[field]) if field in ("project", "repo", "base") else task[field]
             lines.append(f"{field}: {value[:320]}")
+    for attempt in reversed(task.get("attempts", [])):
+        if attempt["state"] == "interrupted" and attempt.get("activity"):
+            lines.append("Interrupted: " + attempt["activity"])
+            break
+    if task.get("objective"):
+        lines.append("Objective: " + task["objective"])
+    lines.extend("Check: " + check for check in task.get("checks", []))
     for row in sorted(items, key=lambda i: (not i.get("External"), i["Status"] == "done")):
         evidence = " ".join(
             f"{k}: {row[k][:100]}"
@@ -97,12 +121,17 @@ def _handoff(task):
 def _public(task):
     if not task or "incident" in task:
         return task
-    return {**task, "handoff": _handoff(task)}
+    return {
+        "objective": _safe(task["title"]), "checks": [], "attempts": [], "delivery": "",
+        "outcome": _outcome(task), **task, "handoff": _handoff(task),
+    }
 
 
-def create_task(settings, session, title, project=""):
+def create_task(settings, session, title, project="", objective="", checks=()):
+    task = _new(session, title, "manual")
+    task.update(project=project, objective=_safe(objective or title), checks=[_safe(x) for x in checks])
     with _write(settings) as db:
-        return _public(_save(db, {**_new(session, title, "manual"), "project": project}))
+        return _public(_save(db, task))
 
 
 class TaskConflict(Exception):
@@ -142,6 +171,9 @@ def _combine(db, task, source_id):
             task[field] = "; ".join(values)
             if len(task[field]) > 1000:
                 raise TaskConflict("Combined history too large")
+    task["attempts"] = sorted(task.get("attempts", []) + source.get("attempts", []),
+                              key=lambda attempt: attempt["started_at"])
+    task["checks"] = list(dict.fromkeys(task.get("checks", []) + source.get("checks", [])))
     task["items"] = list(rows.values())
     task["sessions"] = list(dict.fromkeys(task["sessions"] + source["sessions"]))
     priority = ["done", "open", "review", "blocked", "interrupted"]
@@ -167,6 +199,11 @@ def update_task(
             return None
         if combine:
             return _public(_combine(db, task, combine))
+        if "status" in changes and (
+            changes["status"] == "running"
+            or db.execute("SELECT 1 FROM turns WHERE task=? AND active=1", (key,)).fetchone()
+        ):
+            raise TaskConflict("Running status belongs to a live attempt")
         if "notes" in changes:
             changes["notes"] = _safe(changes["notes"])[:4000]
         items = task["items"]
@@ -217,7 +254,7 @@ def _read(settings):
 
 def _live(settings, session):
     # The existing checkpoint lease is released by the kernel even after SIGKILL.
-    work = Checkpoints(_path(settings, "work"))
+    work = Checkpoints(_path(settings))
     lease = work._lease(session)
     if lease is None:
         return True
@@ -225,13 +262,34 @@ def _live(settings, session):
     return False
 
 
+def _end_attempt(attempt, state):
+    attempt["state"] = state
+    for child in attempt["children"]:
+        if child["state"] == "running":
+            child["state"] = "interrupted"
+
+
 def _view(settings, db, task):
     if task and task["status"] == "running":
         sessions = db.execute(
             "SELECT session FROM turns WHERE task=? AND active=1", (task["id"],)
         ).fetchall()
-        if sessions and not any(_live(settings, s) for (s,) in sessions):
+        live = {s for (s,) in sessions if _live(settings, s)}
+        for attempt in task.get("attempts", []):
+            if attempt["state"] == "running" and attempt["session"] not in live:
+                _end_attempt(attempt, "interrupted")
+        if sessions and not live:
             task["status"] = "interrupted"
+    if task and db.execute("SELECT 1 FROM sqlite_master WHERE name='review_merges'").fetchone():
+        receipts = db.execute(
+            """SELECT r.sha,m.merged,r.url FROM reviews r JOIN review_merges m ON r.id=m.id
+            WHERE json_extract(r.proposal,'$.task')=? AND r.status='merged'
+            ORDER BY r.rowid DESC""", (task["id"],)
+        ).fetchall()
+        if receipts:
+            task["merges"] = [{"head": h, "sha": m, "url": url} for h, m, url in receipts]
+            if not any(i.get("SHA") and i["SHA"] != receipts[0][0] for i in task["items"]):
+                task["release"] = "merged"
     return _public(task)
 
 
@@ -375,6 +433,7 @@ class Tracking:
         self.settings = settings
         self.session = turn.session_id
         self.turn = turn.turn_id
+        self.created = turn.created
         self.message = turn.message
         self.key = None
         self.counts = Counter()
@@ -412,6 +471,14 @@ class Tracking:
 
     def _bind(self, db, task):
         db.execute("INSERT INTO turns VALUES(?,?,?,1)", (self.turn, self.session, task["id"]))
+        for attempt in task.get("attempts", []):
+            if attempt["session"] == self.session and attempt["state"] == "running":
+                _end_attempt(attempt, "interrupted")
+        task.setdefault("outcome", _outcome(task))
+        task.setdefault("attempts", []).append({
+            "id": self.turn, "session": self.session, "started_at": self.created,
+            "state": "running", "children": [],
+        })
         task["status"] = "running"
         _save(db, task)
         self.key = task["id"]
@@ -441,7 +508,7 @@ class Tracking:
                         if not kind:
                             continue
                         self.counts[kind] += 1
-                        if self.counts[kind] >= 2:
+                        if tool == "delegate_task" or self.counts[kind] >= 2:
                             title = _safe(self.message.partition("\n")[0])[:160]
                             with _write(self.settings) as db:
                                 self._bind(db, _new(self.session, title, kind))
@@ -465,37 +532,94 @@ class Tracking:
                         if isinstance(question, str) and question.strip():
                             self.decision = _safe(question)[:320]
 
+            if self.key and event in ("tool.started", "tool.completed"):
+                with _write(self.settings) as db:
+                    task = _get(db, self.key)
+                    attempt = next(a for a in task["attempts"] if a["id"] == self.turn)
+                    if attempt["state"] == "running":
+                        attempt["activity"] = self._activity()
+                        _save(db, task)
+
+    def _activity(self):
+        pending = [f"{_safe(n)[:40]}: uncertain" for n, count in self.inflight.items() if count]
+        return "; ".join((pending + list(self.activity))[:6])
+
+    def child(self, data):
+        event = data.get("event")
+        key = data.get("subagent_id") or data.get("child_session_id")
+        if not key or event not in ("subagent.start", "subagent.complete"):
+            return
+        key = _safe(str(key))[:160]
+        with self.lock, _write(self.settings) as db:
+            if not self.key:
+                if not self.automatic:
+                    return
+                title = _safe(self.message.partition("\n")[0])[:160]
+                self._bind(db, _new(self.session, title, "development"))
+            task = _get(db, self.key)
+            attempt = next(a for a in task["attempts"] if a["id"] == self.turn)
+            if attempt["state"] != "running":
+                return
+            children = attempt["children"]
+            child = next((item for item in children if item["id"] == key), None)
+            if child is None:
+                child = {"id": key, "title": "Delegated work", "state": "running"}
+                children.append(child)
+            if child["state"] != "running":
+                return
+            if data.get("goal"):
+                child["title"] = _safe(str(data["goal"]))[:320]
+            if event == "subagent.complete":
+                child["state"] = {
+                    "completed": "finished", "success": "finished", "failed": "failed",
+                    "error": "failed", "cancelled": "cancelled",
+                }.get(data.get("status"), "interrupted")
+            _save(db, task)
+
     def _merge(self, rows):
         with _write(self.settings) as db:
             task = _get(db, self.key)
+            attempt = next(a for a in task["attempts"] if a["id"] == self.turn)
+            if attempt["state"] != "running":
+                return
+            evidence = {i["ItemId"]: i for i in attempt.get("evidence", [])}
             items = {item["ItemId"]: item for item in task["items"]}
             for row in rows:
                 if not isinstance(row, dict) or not isinstance(row.get("ItemId"), str):
                     continue
                 item = items.get(row["ItemId"])
                 if item and row.get("Status") in ("done", "in progress", "open", "blocked"):
+                    record = evidence.setdefault(row["ItemId"], {"ItemId": row["ItemId"]})
+                    merge_evidence(record, row)
+                    record["Status"] = row["Status"]
                     merge_evidence(item, row)
                     item["Status"] = row["Status"]
                     if isinstance(row.get("Detail"), str):
                         item["Detail"] = _safe(row["Detail"])[:4000]
+            attempt["evidence"] = list(evidence.values())
             _save(db, task)
 
     def finish(self, status, outcome=None):
         if not self.key:
             return
         with self.lock, _write(self.settings) as db:
-            db.execute("UPDATE turns SET active=0 WHERE turn=?", (self.turn,))
+            if not db.execute(
+                "UPDATE turns SET active=0 WHERE turn=? AND active=1", (self.turn,)
+            ).rowcount:
+                return
             task = _get(db, self.key)
+            attempt = next(a for a in task["attempts"] if a["id"] == self.turn)
+            state = {"completed": "finished", "failed": "failed", "cancelled": "cancelled"}.get(
+                status, "interrupted"
+            )
+            _end_attempt(attempt, state)
             if (
                 task["status"] == "running"
                 and not db.execute(
                     "SELECT 1 FROM turns WHERE task=? AND active=1", (self.key,)
                 ).fetchone()
             ):
-                uncertain = [
-                    f"{_safe(n)[:40]}: uncertain" for n, count in self.inflight.items() if count
-                ]
-                task["activity"] = "; ".join((uncertain + list(self.activity))[:6])
+                task["activity"] = self._activity()
                 task["decision"] = self.decision
                 task.pop("stop", None)
                 if status != "completed":
@@ -504,19 +628,14 @@ class Tracking:
                     reason = f"{data.get('error_type', '')} {data.get('message', '')}"
                     quota = re.search(r"quota|rate[ _-]?limit|429|usage limit", reason, re.I)
                     task["stop"] = "quota/rate limit" if quota else "interrupted"
-                elif task.get("delivery") == "pr" and not any(
-                    re.fullmatch(
-                        rf"https://github.com/{re.escape(task['repo'])}/pull/[1-9][0-9]*/?",
-                        item.get("PR", ""), re.I,
-                    ) and re.fullmatch(r"[0-9a-fA-F]{40}", item.get("SHA", ""))
-                    for item in task["items"]
-                ):
+                elif task.get("delivery") == "pr" and not _pr_receipt(task):
                     task["status"] = "blocked"
                     task["stop"] = "PR evidence missing: check GitHub before retrying; record PR URL and head SHA."
                 elif any(i["Status"] == "blocked" or i.get("Blockers") for i in task["items"]):
                     task["status"] = "blocked"
                 elif (
                     self.decision
+                    or attempt["children"]
                     or task["kind"] == "plan"
                     or any(i.get("Attention") for i in task["items"])
                 ):
@@ -525,4 +644,4 @@ class Tracking:
                     task["status"] = "open"
                 else:
                     task["status"] = "done"
-                _save(db, task)
+            _save(db, task)

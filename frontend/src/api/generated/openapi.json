@@ -606,6 +606,22 @@
       "Create": {
         "additionalProperties": false,
         "properties": {
+          "checks": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Checks",
+            "type": "array"
+          },
+          "objective": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Objective",
+            "type": "string"
+          },
           "project": {
             "default": "",
             "maxLength": 256,
@@ -3804,6 +3820,18 @@
             "title": "Repo",
             "type": "string"
           },
+          "task": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,159}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
           "title": {
             "maxLength": 200,
             "minLength": 1,
@@ -3997,6 +4025,20 @@
           "query"
         ],
         "title": "SearchRequest",
+        "type": "object"
+      },
+      "Seen": {
+        "properties": {
+          "seen_at": {
+            "minimum": 0.0,
+            "title": "Seen At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "seen_at"
+        ],
+        "title": "Seen",
         "type": "object"
       },
       "SessionCount": {
@@ -5155,6 +5197,17 @@
               "total": 0
             }
           },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
           "title": {
             "anyOf": [
               {
@@ -5176,6 +5229,7 @@
           "steps",
           "step",
           "title",
+          "task_id",
           "turn_id",
           "session_id",
           "operation",
@@ -6495,6 +6549,22 @@
               "title": "Session Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "turn_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Turn Id"
+            }
           }
         ],
         "responses": {
@@ -7538,6 +7608,25 @@
     "/api/deliverables/review/history": {
       "get": {
         "operationId": "history_api_deliverables_review_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,159}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7546,6 +7635,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "History",
@@ -9992,6 +10091,83 @@
         "summary": "Terminal Info",
         "tags": [
           "terminal"
+        ]
+      }
+    },
+    "/api/today": {
+      "get": {
+        "operationId": "index_api_today_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Index",
+        "tags": [
+          "today"
+        ]
+      }
+    },
+    "/api/today/seen": {
+      "put": {
+        "operationId": "acknowledge_api_today_seen_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Seen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge",
+        "tags": [
+          "today"
+        ]
+      }
+    },
+    "/api/today/stream": {
+      "get": {
+        "operationId": "stream_api_today_stream_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Stream",
+        "tags": [
+          "today"
         ]
       }
     }

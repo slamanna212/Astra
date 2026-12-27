@@ -12,6 +12,17 @@ export type ConnectedTask = {
   repo: string;
   base: string;
   delivery: string;
+  release?: string;
+  merges?: { head: string; sha: string; url: string }[];
+  objective?: string;
+  checks?: string[];
+  stop?: string;
+  outcome?: string;
+  attempts?: {
+    id: string; session: string; state: string; started_at: number;
+    activity?: string; evidence?: Record<string, string>[];
+    children: { id: string; state: string; title: string }[];
+  }[];
   items: Record<string, string>[];
   updated: number;
   notes?: string;
@@ -35,7 +46,7 @@ type Change = {
   id: string; session?: string; project?: string; status?: string; title?: string; notes?: string;
   add_item?: string; edit_item?: { ItemId: string } & Record<string, string>; combine?: string;
 }
-  | { id?: never; session: string; title: string; project?: string };
+  | { id?: never; session: string; title: string; project?: string; objective?: string; checks?: string[] };
 
 export function saveConnected({ id, ...body }: Change) {
   return id

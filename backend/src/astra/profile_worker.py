@@ -38,6 +38,7 @@ def main():
     options = json.loads(raw)
     options["hermes_src"] = Path(options["hermes_src"]) if options["hermes_src"] else None
     options["workspace_dir"] = Path(options["workspace_dir"])
+    options["data_dir"] = Path(options["data_dir"])
     settings = worker_settings(home, **options)
     env = home / ".env"
     if env.is_file() and not env.is_symlink():
