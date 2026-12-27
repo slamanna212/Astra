@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Button, Group, SegmentedControl, Text } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconChevronUp, IconListCheck, IconPlus } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { apiFetch } from '../../api/client';
+import { taskPath, useConnected } from '../../api/connected';
 import { listCronJobs } from '../../api/cron';
 import { queryKeys } from '../../api/queryKeys';
 import {
@@ -264,7 +265,11 @@ export default function TasksPage() {
     .filter((row) => filter === 'all' || row.kind === filter)
     .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.endedAt - a.endedAt)
     .slice(0, 100);
-  const missing = selected && tasks.data && !turnRows.some((row) => row.key === selected);
+  const connected = useConnected(Boolean(selected));
+  const owner = connected.data?.find(task => task.id === selected);
+  if (owner?.sessions[0]) return <Navigate replace to={taskPath(owner.sessions[0], owner.id, params.get('item') || undefined)} />;
+  const missing = selected && tasks.data && connected.isSuccess && !owner &&
+    !active.some(task => task.turn_id === selected) && !turnRows.some(row => row.key === selected);
 
   return (
     <PageBody>

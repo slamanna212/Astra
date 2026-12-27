@@ -78,6 +78,7 @@ class Task(WireModel):
     step: str | None = None
     # The chat's title, filled in by the route from state.db; never stored.
     title: str | None = None
+    task_id: str | None = None
     turn_id: str
     session_id: str
     operation: Operation
@@ -100,18 +101,18 @@ class TurnStore:
     def _open(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(self.path)
-        db.execute("CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, ended REAL, summary TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS turn_history (id TEXT PRIMARY KEY, ended REAL, summary TEXT)")
         return db
 
     def save(self, task: Task) -> None:
         with closing(self._open()) as db, db:
-            db.execute("INSERT OR IGNORE INTO turns VALUES (?,?,?)",
+            db.execute("INSERT OR IGNORE INTO turn_history VALUES (?,?,?)",
                        (task.turn_id, task.ended_at, task.model_dump_json()))
-            db.execute("DELETE FROM turns WHERE id IN (SELECT id FROM turns ORDER BY ended DESC LIMIT -1 OFFSET 1000)")
+            db.execute("DELETE FROM turn_history WHERE id IN (SELECT id FROM turn_history ORDER BY ended DESC LIMIT -1 OFFSET 1000)")
 
     def history(self, limit: int) -> list[Task]:
         if not self.path.exists():
             return []
         with closing(self._open()) as db:
-            rows = db.execute("SELECT summary FROM turns ORDER BY ended DESC LIMIT ?", (limit,))
+            rows = db.execute("SELECT summary FROM turn_history ORDER BY ended DESC LIMIT ?", (limit,))
             return [Task.model_validate_json(row[0]) for row in rows]

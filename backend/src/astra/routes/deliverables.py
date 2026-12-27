@@ -39,13 +39,9 @@ class Snapshot(WireModel):
 @contextmanager
 def store(ctx: Ctx):
     # Private profile-specific data, independent of Hermes' state database.
-    home = ctx.settings.hermes_home.resolve()
-    folder = Path(
-        os.environ.get("ASTRA_DELIVERABLES_DIR", Path.home() / ".local/state/astra/deliverables")
-    )
+    folder = ctx.settings.profile_data_dir
+    path = ctx.settings.work_db
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    key = hashlib.sha256(f"{home}\0{ctx.settings.workspace_dir}".encode()).hexdigest()
-    path = folder / (key + ".sqlite3")
     if (
         folder.is_symlink()
         or path.is_symlink()
@@ -89,7 +85,9 @@ def session_events(ctx: Ctx, session: Link):
 
 
 def _require_task(ctx, task):
-    if not any(t["id"] == task or task in t.get("combined", []) for t in connected.list_tasks(ctx.settings)):
+    if not any(
+        t["id"] == task or task in t.get("combined", []) for t in connected.list_tasks(ctx.settings)
+    ):
         raise HTTPException(404, "Unknown task")
 
 
@@ -157,11 +155,14 @@ def _sources(db, task, text):
 @router.post("")
 def capture(ctx: Ctx, data: Snapshot):
     # A free-form snapshot label is not a connected-task association.
-    task = None
-    if data.session and data.path.lower().endswith(".md"):
-        active = connected.task_for_session(ctx.settings, data.session)
-        if active:
-            task = active["id"]
+    active = connected.task_for_session(ctx.settings, data.session) if data.session else None
+    task = active["id"] if active else None
+    if data.task and any(t["id"] == data.task for t in connected.list_tasks(ctx.settings)):
+        if task and task != data.task:
+            raise HTTPException(409, "Snapshot conflicts with active task")
+        task = data.task
+    if task:
+        data = data.model_copy(update={"task": task})
     try:
         return _capture(ctx, data, task)
     except HTTPException as error:
@@ -310,18 +311,23 @@ def reviews(ctx: Ctx):
         db.execute(
             """CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, proposal TEXT,sha TEXT,base_sha TEXT,status TEXT,comment TEXT,url TEXT,created INTEGER DEFAULT (unixepoch()))"""
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS review_merges(id TEXT PRIMARY KEY, merged TEXT NOT NULL)"
+        )
         yield db
 
 
 @router.post("/review/diff")
 def diff(ctx: Ctx, p: gh.Proposal):
     with reviews(ctx) as db:
+        if p.task:
+            _require_task(ctx, p.task)
         base, head, files, blockers = gh.compare(p)
         key = uuid4().hex
         proposal = p.model_dump_json()
         db.execute(
-            "UPDATE reviews SET status='superseded' WHERE json_extract(proposal,'$.repo')=? AND json_extract(proposal,'$.base')=? AND json_extract(proposal,'$.head')=? AND status IN ('pending','ready','blocked')",
-            (p.repo, p.base, p.head),
+            "UPDATE reviews SET status='superseded' WHERE json_extract(proposal,'$.repo')=? AND json_extract(proposal,'$.base')=? AND json_extract(proposal,'$.head')=? AND json_extract(proposal,'$.task') IS ? AND status IN ('pending','ready','blocked')",
+            (p.repo, p.base, p.head, p.task),
         )
         db.execute(
             "INSERT INTO reviews(id,proposal,sha,base_sha,status) VALUES(?,?,?,?,?)",
@@ -345,69 +351,117 @@ def diff(ctx: Ctx, p: gh.Proposal):
 
 
 @router.get("/review/history")
-def history(ctx: Ctx):
+def history(ctx: Ctx, task: Link | None = None):
     with reviews(ctx) as db:
         return [
             dict(row) | {"proposal": gh.Proposal.model_validate_json(row["proposal"])}
-            for row in db.execute("SELECT * FROM reviews ORDER BY rowid DESC LIMIT 50")
+            for row in db.execute(
+                """SELECT *, json_extract(proposal,'$.task') AS task FROM reviews LEFT JOIN review_merges USING(id)
+                WHERE ? IS NULL OR json_extract(proposal,'$.task')=? ORDER BY reviews.rowid DESC LIMIT 50""",
+                (task, task),
+            )
         ]
 
 
-def claim(ctx: Ctx, data: Decision, status: str, comment: str | None = None):
+def claim(ctx, data, comment):
     with reviews(ctx) as db:
-        cursor = db.execute(
-            """UPDATE reviews SET status=?,comment=? WHERE id=? AND sha=? AND base_sha=? AND (status='ready' OR (status='blocked' AND ?='changes requested')) AND created>unixepoch()-?""",
-            (status, comment, data.id, data.sha, data.base_sha, status, REVIEW_TTL),
-        )
-        if not cursor.rowcount:
-            raise HTTPException(409, "Review expired or already decided. Reload the diff.")
-        row = db.execute("SELECT proposal FROM reviews WHERE id=?", (data.id,)).fetchone()
-        proposal = gh.Proposal.model_validate_json(row["proposal"])
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT *, created>unixepoch()-? AS fresh FROM reviews WHERE id=? AND sha=? AND base_sha=?",
+            (REVIEW_TTL, data.id, data.sha, data.base_sha),
+        ).fetchone()
+        conflict = HTTPException(409, "Review expired or already decided. Reload the diff.")
+        if not row:
+            raise conflict
+        p = gh.Proposal.model_validate_json(row["proposal"])
+        operation = "merging" if p.pr else "opening"
+        if comment is not None:
+            operation = "commenting" if p.pr else "changes requested"
         if (
-            status == "opening"
-            and db.execute(
-                """SELECT 1 FROM reviews WHERE id<>? AND status IN ('opening','opened') AND sha=? AND json_extract(proposal,'$.repo')=? AND json_extract(proposal,'$.base')=?""",
-                (data.id, data.sha, proposal.repo, proposal.base),
-            ).fetchone()
+            row["status"] == operation
+            and operation != "changes requested"
+            and row["comment"] == comment
         ):
-            raise HTTPException(409, "Already opened or in progress for this commit")
-        return proposal
+            return p, operation, True
+        if not row["fresh"] or not (
+            row["status"] == "ready" or (row["status"] == "blocked" and comment)
+        ):
+            raise conflict
+        # A refreshed diff must not bypass an outstanding claim on another review ID.
+        prior = db.execute(
+            """SELECT status,comment,json_extract(proposal,'$.pr') AS pr FROM reviews
+            WHERE id<>? AND sha=? AND json_extract(proposal,'$.repo')=? AND (? IS NOT NULL OR json_extract(proposal,'$.base')=?)""",
+            (data.id, data.sha, p.repo, p.pr, p.base),
+        )
+        for previous in prior:
+            if previous["pr"] != p.pr:
+                continue
+            if previous["status"] in (
+                "opening",
+                "merging",
+                "commenting",
+                "opened",
+                "merged",
+                "unverified",
+            ):
+                raise conflict
+            if (
+                p.pr
+                and comment
+                and previous["status"] == "changes requested"
+                and previous["comment"] == comment
+            ):
+                raise conflict
+        db.execute(
+            "UPDATE reviews SET status=?,comment=? WHERE id=?", (operation, comment, data.id)
+        )
+        return p, operation, False
+
+
+def _decide(ctx, data, comment=None):
+    p, operation, retry = claim(ctx, data, comment)
+    try:
+        return _perform(ctx, data, comment, p, operation, retry)
+    except gh.NoWrite:
+        with reviews(ctx) as db:
+            db.execute("UPDATE reviews SET status='superseded' WHERE id=? AND status=?", (data.id, operation))
+        raise
+
+
+def _perform(ctx, data, comment, p, operation, retry):
+    body = None
+    if comment is not None:
+        if not p.pr:
+            return {"comment": comment}
+        body = f"**Changes requested** in Astra review of `{data.sha[:7]}`:\n\n{comment}\n\n<!-- astra-review:{data.id} -->"
+    if retry:
+        result = gh.reconcile(p, data.base_sha, data.sha, data.id, body)
+    elif body:
+        result = {"url": gh.comment(p, body, data.base_sha, data.sha)}
+    elif p.pr:
+        url, merged = gh.merge_pr(p, data.base_sha, data.sha)
+        result = {"url": url, "merged": merged}
+    else:
+        result = {"url": gh.create_pr(p, data.base_sha, data.sha, data.id)}
+    status = "merged" if result.get("merged") else "opened"
+    if comment is not None:
+        result["comment"] = comment
+        status = "changes requested"
+    with reviews(ctx) as db:
+        updated = db.execute(
+            "UPDATE reviews SET status=?,url=? WHERE id=? AND status=?",
+            (status, result["url"], data.id, operation),
+        )
+        if updated.rowcount and result.get("merged"):
+            db.execute("INSERT INTO review_merges VALUES(?,?)", (data.id, result["merged"]))
+    return result
 
 
 @router.post("/review/changes")
 def request_changes(ctx: Ctx, data: Changes):
-    proposal = claim(ctx, data, "changes requested", data.comment)
-    if not proposal.pr:
-        return {"comment": data.comment}
-    # Reviewing an open PR: the notes belong on the PR, where the author will see them.
-    try:
-        url = gh.comment(
-            proposal,
-            f"**Changes requested** in Astra review of `{data.sha[:7]}`:\n\n{data.comment}",
-        )
-    except Exception:
-        # Nothing reached the PR: leave the review decidable so the user can retry.
-        with reviews(ctx) as db:
-            db.execute("UPDATE reviews SET status='ready',comment=NULL WHERE id=?", (data.id,))
-        raise
-    with reviews(ctx) as db:
-        db.execute("UPDATE reviews SET url=? WHERE id=?", (url, data.id))
-    return {"comment": data.comment, "url": url}
+    return _decide(ctx, data, data.comment)
 
 
 @router.post("/review/approve")
 def approve(ctx: Ctx, data: Decision):
-    proposal = claim(ctx, data, "opening")
-    url = None
-    try:
-        if proposal.pr:
-            url, merged = gh.merge_pr(proposal, data.base_sha, data.sha)
-            return {"url": url, "merged": merged}
-        url = gh.create_pr(proposal, data.base_sha, data.sha)
-        return {"url": url}
-    finally:
-        with reviews(ctx) as db:
-            db.execute(
-                "UPDATE reviews SET status=?,url=? WHERE id=?",
-                ("opened" if url else "unverified", url, data.id),
-            )
+    return _decide(ctx, data)

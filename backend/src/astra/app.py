@@ -32,6 +32,7 @@ from astra.routes import (
     development,
     incidents,
     performance,
+    today,
 )
 from astra.routes import chat as chat_routes
 from astra.routes import connected as connected_routes
@@ -71,10 +72,14 @@ PROFILE_ROUTERS = (
     cron_routes,
     skills_routes,
     terminal_routes,
+    today,
 )
 
 
 def create_app(settings: Settings, *, worker: bool = False) -> FastAPI:
+    from astra.storage import migrate
+
+    migrate(settings)
     apply_hermes_src(settings)
     ctx = AppContext(settings=settings, db=StateDB(settings.paths.state_db))
     contexts = ProfileContexts(ctx)

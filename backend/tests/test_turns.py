@@ -9,7 +9,8 @@ from astra.config import Settings
 
 @pytest.fixture
 def base_settings(tmp_path, password_hash):
-    return Settings.from_env({"HERMES_HOME": str(tmp_path), "ASTRA_DATA_DIR": str(tmp_path / "tasks"), "ASTRA_PASSWORD_HASH": password_hash, "ASTRA_SESSION_SECRET": "a" * 64, "ASTRA_COOKIE_SECURE": "false"})
+    (tmp_path / "home").mkdir()
+    return Settings.from_env({"HERMES_HOME": str(tmp_path / "home"), "ASTRA_DATA_DIR": str(tmp_path / "tasks"), "ASTRA_PASSWORD_HASH": password_hash, "ASTRA_SESSION_SECRET": "a" * 64, "ASTRA_COOKIE_SECURE": "false"})
 
 
 @pytest.mark.anyio

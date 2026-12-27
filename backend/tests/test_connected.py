@@ -14,6 +14,9 @@ from tests.conftest import CSRF, SECRET, login
 
 @pytest.fixture
 def settings(tmp_path, password_hash, monkeypatch):
+    data = tmp_path / "data"
+    tmp_path = tmp_path / "home"
+    tmp_path.mkdir()
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     with sqlite3.connect(tmp_path / "state.db") as db:
         db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY)")
@@ -21,11 +24,137 @@ def settings(tmp_path, password_hash, monkeypatch):
     return Settings.from_env(
         {
             "HERMES_HOME": str(tmp_path),
+            "ASTRA_DATA_DIR": str(data),
             "ASTRA_PASSWORD_HASH": password_hash,
             "ASTRA_SESSION_SECRET": SECRET,
             "ASTRA_COOKIE_SECURE": "false",
         }
     )
+
+
+def test_durable_contract(api):
+    body = {"session": "s", "title": "Fix", "objective": "Fix PRIVATE", "checks": ["Test PRIVATE"]}
+    response = api.post("/api/connected", json=body)
+    assert response.status_code == 200
+    task = api.get("/api/connected").json()["tasks"][0]
+    assert task["objective"] == "Fix hidden" and task["checks"] == ["Test hidden"]
+    assert task["attempts"] == [] and task["delivery"] == "" and task["outcome"] == "open"
+    assert "Test hidden" in task["handoff"] and "Fix hidden" in task["handoff"]
+    assert api.post("/api/connected", json={**body, "checks": [" "]}).status_code == 422
+
+
+@pytest.mark.anyio
+async def test_durable_attempt_history(settings, send):
+    task = await send(DRAFT)
+    assert task["outcome"] == "needs_review"
+    first, = task["attempts"]
+    assert first["state"] == "finished" and first["started_at"] > 0
+    assert first["session"] == "s" and first["children"] == []
+    connected.update_task(settings, task["id"], session="b")
+    next_task = await send(f"Continue task {task['id']}\ninspect", session="b", end="error")
+    assert next_task == connected.task_for_turn(settings, first["id"])
+    assert next_task["outcome"] == "needs_review"
+    assert [a["state"] for a in next_task["attempts"]] == ["finished", "failed"]
+    target = connected.create_task(settings, "s", "Target")
+    merged = connected.update_task(settings, target["id"], combine=task["id"])
+    assert merged["attempts"] == next_task["attempts"]
+
+
+@pytest.mark.anyio
+async def test_durable_child(settings, monkeypatch, send):
+    manager = ChatManager(settings)
+
+    def run(turn):
+        callback = manager._tool_callback
+        callback(turn, "tool.started", "delegate_task")
+        callback(turn, "subagent.start", subagent_id="one", goal="Fix PRIVATE")
+        callback(turn, "subagent.complete", subagent_id="one", status="completed")
+        callback(turn, "tool.completed", "delegate_task")
+        manager._emit(turn, "done", {})
+        turn.done.set()
+
+    monkeypatch.setattr(manager, "_run_turn", run)
+    await manager.start("s", "delegate", model=None, provider=None)
+    await manager._turns["s"].pump
+    await manager.close()
+    task, = connected.list_tasks(settings)
+    assert task["attempts"][0]["children"] == [
+        {"id": "one", "title": "Fix hidden", "state": "finished"}
+    ]
+    assert task["outcome"] == "needs_review"
+
+
+@pytest.mark.anyio
+async def test_crash_child_evidence(settings, send):
+    from astra.chat import Turn
+
+    manager = ChatManager(settings)
+    turn = Turn("s", DRAFT, None, None)
+    tracking = connected.Tracking(settings, turn)
+    with manager._work.begin("s", turn.turn_id, "goal"):
+        tracking.begin(None)
+        tracking.child({"event": "subagent.start", "subagent_id": "worker"})
+        tracking.tool("tool.started", "send_mail", {"secret": "raw"}, None, False)
+    await manager.close()
+    before, = connected.list_tasks(settings)
+    assert before["attempts"][0]["children"][0]["state"] == "interrupted"
+    assert "send_mail: uncertain" in before["handoff"]
+    after = await send("checked", resume_token=turn.turn_id, reconciled=True)
+    tracking.finish("completed")  # stale parent cannot rewrite a recovered attempt
+    first, second = connected.task_for_turn(settings, turn.turn_id)["attempts"]
+    assert first["state"] == first["children"][0]["state"] == "interrupted"
+    assert "send_mail: uncertain" in first["activity"] and "raw" not in str(after)
+    assert second["state"] == "finished"
+
+
+@pytest.mark.anyio
+async def test_cancel_exact_resume(settings, monkeypatch, send):
+    import threading
+
+    from astra.chat import Turn
+
+    manager = ChatManager(settings, max_workers=1)
+    old = Turn("s", DRAFT, None, None)
+    with manager._work.begin("s", old.turn_id, "goal"):
+        connected.Tracking(settings, old).begin(None)
+        manager._work.append("s", old.turn_id, {"event": "tool.started", "name": "send_mail"})
+    gate = threading.Event()
+    manager._executor.submit(gate.wait, 5)
+    ran = []
+    monkeypatch.setattr(manager, "_run_turn", ran.append)
+    try:
+        await manager.start("s", "checked", model=None, provider=None,
+                            resume_token=old.turn_id, reconciled=True)
+        queued = manager._turns["s"]
+        assert not await manager.stop("s", old.turn_id)
+        assert await manager.stop("s", queued.turn_id)
+        await queued.pump
+        assert not ran and queued.future.cancelled()
+        checkpoint = manager._work.interrupted("s")
+        assert checkpoint["token"] == queued.turn_id and "send_mail" in checkpoint["uncertain"]
+        task = connected.task_for_turn(settings, queued.turn_id)
+        attempt = task["attempts"][-1]
+        assert attempt["state"] == "cancelled" and attempt["started_at"] == queued.created
+        row = (await manager.tasks()).history[0]
+        assert row.task_id == task["id"]
+    finally:
+        gate.set()
+        await manager.close()
+
+
+def test_live_attempt_owns_status(settings, api):
+    from astra.chat import Turn
+
+    task = connected.create_task(settings, "s", "Check")
+    path = "/api/connected/" + task["id"]
+    assert api.patch(path, json={"status": "running"}).status_code == 409
+    tracking = connected.Tracking(
+        settings, Turn("s", f"Continue task {task['id']}\ncheck", None, None)
+    )
+    tracking.begin(None)
+    assert api.patch(path, json={"status": "done"}).status_code == 409
+    tracking.finish("failed")
+    assert api.patch(path, json={"status": "open"}).status_code == 200
 
 
 def test_manual(settings):
@@ -52,7 +181,7 @@ def test_manual(settings):
     assert client.get(url).json() == {"tasks": [changed]}
     from astra.connected import list_tasks
 
-    assert not list_tasks(replace(settings, hermes_home=settings.hermes_home / "other"))
+    assert not list_tasks(replace(settings, profile_id="other", hermes_home=settings.hermes_home / "other"))
     client.app.state.ctx.db.close()
 
 
@@ -131,6 +260,9 @@ async def test_plan(settings, send):
         and again["status"] == "review"
     )
     assert len(connected.list_tasks(settings)) == 1
+    assert again["outcome"] == "reached_stopping_point"
+    assert again["delivery"] == "pr"
+    assert again["attempts"][-1]["evidence"][0]["SHA"] == receipt["SHA"]
 
 
 @pytest.mark.anyio
@@ -189,6 +321,7 @@ async def test_crash_resume(settings, send):
     resumed = await send("checked", resume_token=turn.turn_id, reconciled=True)
     assert resumed == connected.task_for_turn(settings, turn.turn_id)
     assert resumed["status"] == "review"
+    assert [a["state"] for a in resumed["attempts"]] == ["interrupted", "finished"]
 
 
 @pytest.mark.anyio
@@ -214,6 +347,7 @@ async def test_local_and_direct_tracker(send):
         DRAFT + "\nDelivery: Implement locally.", tools=[("present_workspace", {}, result)]
     )
     assert task["items"] == [dict(ROW, Detail="tested")] and task["delivery"] == "local"
+    assert task["outcome"] == "reached_stopping_point"
 
 
 @pytest.fixture

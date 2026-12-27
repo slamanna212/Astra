@@ -21,7 +21,6 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from pathlib import Path
 from typing import Any
 
 import anyio.to_thread
@@ -110,14 +109,8 @@ class ChatManager:
         self._settings = settings
         self.workspace_policy: str | None = None
         self.profile_name = profile_name(settings.hermes_home)
-        directory = getattr(settings, "data_dir", settings.hermes_home / "astra-ui")
-        if directory == settings.hermes_home / "astra-ui":
-            directory = Path.home() / ".local/state/astra/tasks"
-        profile = hashlib.sha256(str(settings.hermes_home).encode()).hexdigest()[:16]
-        self._work = Checkpoints(
-            getattr(settings, "data_dir", directory) / f"work-{profile}.sqlite3"
-        )
-        self._store = TurnStore(directory / f"turns-{profile}.sqlite3")
+        self._work = Checkpoints(settings.work_db)
+        self._store = TurnStore(settings.work_db)
         self.record_metrics: Callable[[Task], None] | None = None
         self._saving: dict[str, Task] = {}
         self._executor = ThreadPoolExecutor(
@@ -168,9 +161,16 @@ class ChatManager:
         )
         self._executor.shutdown(wait=False, cancel_futures=False)
 
+    @staticmethod
+    def _snapshot(turn):
+        row = turn.snapshot()
+        if turn.tracking:
+            row.task_id = turn.tracking.key
+        return row
+
     async def tasks(self, limit: int = 100) -> Tasks:
         with self._seq_lock:
-            rows = [turn.snapshot() for turn in self._turns.values()]
+            rows = [self._snapshot(turn) for turn in self._turns.values()]
         history = {row.turn_id: row for row in rows if row.ended_at is not None}
         history.update(self._saving)
         for row in await asyncio.to_thread(self._store.history, limit):
@@ -463,10 +463,10 @@ class ChatManager:
                 if not subscribers:
                     self._subscribers.pop(session_id, None)
 
-    async def stop(self, session_id: str) -> bool:
+    async def stop(self, session_id: str, turn_id: str | None = None) -> bool:
         async with self._lock:
             turn = self._turns.get(session_id)
-        if turn is None:
+        if turn is None or (turn_id is not None and turn.turn_id != turn_id):
             return False
         self.stop_now(turn)
         return True
@@ -593,7 +593,7 @@ class ChatManager:
                     except Exception:
                         log.warning("Could not finalize connected task")
                 shutdown = turn.stopped_for_shutdown and turn.status == "cancelled"
-                retryable = turn.status == "failed" and turn.checkpoint
+                retryable = turn.status in ("failed", "cancelled") and turn.checkpoint
                 if not shutdown and not retryable:
                     await asyncio.to_thread(self._work.finish, turn.session_id, turn.turn_id)
         async with self._lock:
@@ -606,7 +606,7 @@ class ChatManager:
                     self._last.popitem(last=False)
 
         if turn.terminal:
-            self._saving[turn.turn_id] = turn.snapshot()
+            self._saving[turn.turn_id] = self._snapshot(turn)
             if self.record_metrics is not None:
                 self.record_metrics(self._saving[turn.turn_id])
             try:
@@ -647,6 +647,8 @@ class ChatManager:
                 if turn.terminal is not None:
                     return
                 self._work.append(turn.session_id, turn.turn_id, evidence)
+                if name == "subagent" and turn.tracking:
+                    turn.tracking.child(data)
         with self._seq_lock:
             if turn.terminal is not None:
                 return
@@ -1299,7 +1301,9 @@ class ChatManager:
             return
         if event_name.startswith(("subagent", "delegate")):
             payload = data if isinstance(data, dict) else {"message": str(data)}
-            self._emit(turn, "subagent", {key: str(value)[:4096] for key, value in payload.items()})
+            fields = {key: str(value)[:4096] for key, value in payload.items()}
+            fields.setdefault("event", event_name)
+            self._emit(turn, "subagent", fields)
 
     def _clarify_callback(self, turn: Turn, question: Any, choices: Any) -> str:
         with turn.lock:

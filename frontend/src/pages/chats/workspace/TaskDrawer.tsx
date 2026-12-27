@@ -3,16 +3,17 @@ import { ActionIcon, Box, Button, Drawer, Group, Select, SimpleGrid, Skeleton, S
 import { useMediaQuery } from '@mantine/hooks';
 import { IconArrowForwardUp, IconChevronLeft, IconChevronRight, IconGitPullRequest, IconLink, IconListCheck, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQueries, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { connectedKey, saveConnected, taskPath, useConnected, type ConnectedTask } from '../../../api/connected';
 import { queryKeys } from '../../../api/queryKeys';
+import { stopChat } from '../../../api/chat';
 import { getSession } from '../../../api/sessions';
-import { EmptyState, ListGroup, ListRow, Notice, Section, ShortId, StatusBadge, StatusIcon, StepProgress, Surface } from '../../../components/ui';
+import { KeyValue, EmptyState, ListGroup, ListRow, Notice, Section, ShortId, StatusBadge, StatusIcon, StepProgress, Surface } from '../../../components/ui';
 import { TaskHandoff } from './TaskHandoff';
 import { ScopeEditor } from './ScopeEditor';
 import { DevelopmentEvidence } from './DevelopmentEvidence';
 import { ResearchHistory } from './ResearchHistory';
-import { itemCounts, itemStatus, kindLabel, TASK_STATUSES, taskStatus } from './taskStatus';
+import { deliveryLabel, itemCounts, itemStatus, kindLabel, TASK_STATUSES, taskStatus } from './taskStatus';
 
 type Props = { session: string; draft: (text: string) => void };
 type Pick = (task?: string, item?: string) => void;
@@ -90,7 +91,7 @@ function TaskPanel({ session, draft, id, item, select }: Props & { id: string; i
 function TaskDetail({ task, session, item, select, draft, save }: {
   task: ConnectedTask; session: string; item: string | null; select: Pick; draft: (text: string) => void; save: Save;
 }) {
-  const status = taskStatus(task.status);
+  const status = taskStatus(task.outcome || task.status);
   const [preview, setPreview] = useState(false);
   const selected = task.items.find(row => row.ItemId === item);
   const follow = (text: string) => draft(`Continue task ${task.id}\n${text}`);
@@ -100,7 +101,7 @@ function TaskDetail({ task, session, item, select, draft, save }: {
         <Stack gap={6} miw={240} style={{ flex: 1 }}>
           <Text fz={18} fw={600} c="var(--astra-text)" lh={1.3}>{task.title}</Text>
           <Group gap={8} wrap="wrap">
-            <StatusBadge status={status.status}>{status.label}</StatusBadge>
+            <StatusBadge status={status.status}>{task.outcome && 'Outcome: '}{status.label}</StatusBadge>
             <Text span size="xs" c="dimmed">{kindLabel(task.kind)}</Text>
             <ShortId id={task.id} label="task id" />
           </Group>
@@ -110,7 +111,6 @@ function TaskDetail({ task, session, item, select, draft, save }: {
               <Text span size="xs" ff="monospace" c="dimmed">{task.repo} → {task.base || 'main'}</Text>
             </Group>
           )}
-          {task.delivery === 'local' && <Text size="xs" c="dimmed">Local delivery</Text>}
         </Stack>
         <Group gap="xs">
           <Button size="xs" variant="light" leftSection={<IconArrowForwardUp size={15} />} onClick={() => follow('')}>Continue task</Button>
@@ -118,6 +118,7 @@ function TaskDetail({ task, session, item, select, draft, save }: {
         </Group>
       </Group>
 
+      <WorkRecord task={task} />
       {preview && <TaskHandoff task={task} session={session} />}
       {item && !selected && <Notice>That item is no longer in this task.</Notice>}
 
@@ -145,6 +146,63 @@ function TaskDetail({ task, session, item, select, draft, save }: {
       <Details key={JSON.stringify([task.project, task.status, task.title, task.notes])} task={task} save={save} />
     </>
   );
+}
+
+function WorkRecord({ task }: { task: ConnectedTask }) {
+  const client = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: ({ session, id }: { session: string; id: string }) => stopChat(session, id),
+    onSettled: () => client.invalidateQueries({ queryKey: connectedKey }),
+  });
+  const fields = [
+    { label: 'Objective', value: task.objective },
+    { label: 'Stopping point', value: task.stop },
+    { label: 'Delivery', value: deliveryLabel(task.release ?? task.delivery) },
+    { label: 'Acceptance checks', value: task.checks?.length ? <ul>{task.checks.map((check, i) => <li key={i}>{check}</li>)}</ul> : null },
+  ].filter(field => field.value);
+  return <>
+    {fields.length > 0 && <Section label="Work record"><Surface><KeyValue items={fields} /></Surface></Section>}
+    {task.merges?.map(m => <Group key={m.sha}><ShortId id={m.sha} label="merge commit" /></Group>)}
+    {cancel.isError && <Notice status="failed">Could not stop this attempt. Check its current state.</Notice>}
+    {!!task.attempts?.length && <Section label="Attempts" count={task.attempts.length}>
+      {task.attempts.map((attempt, index) => {
+        const state = taskStatus(attempt.state);
+        const name = `Attempt ${index + 1}`;
+        return <Stack key={attempt.id} gap="xs">
+          <ListGroup label={name}>
+            <ListRow title={name} to={`/chats/${encodeURIComponent(attempt.session)}`}
+              meta={new Date(attempt.started_at * 1000).toLocaleString()} trailing={<StatusBadge status={state.status}>{state.label}</StatusBadge>} />
+            {attempt.children.map(child => {
+              const childState = taskStatus(child.state);
+              return <ListRow key={child.id} title={child.title || 'Child task'} meta="Child report · Parent verification required"
+                trailing={<StatusBadge status={childState.status}>{childState.label}</StatusBadge>} />;
+            })}
+          </ListGroup>
+          <Group gap="sm">
+            <ShortId id={attempt.id} label="attempt id" />
+            {attempt.state === 'running' && <Button size="xs" variant="subtle" disabled={cancel.isPending}
+              onClick={() => cancel.mutate(attempt)}>Stop attempt</Button>}
+            {['interrupted', 'failed', 'cancelled'].includes(attempt.state) && (
+              <Button component={Link} variant="subtle" size="xs" to={`/tasks?task=${encodeURIComponent(attempt.id)}`}>
+                Review checkpoint
+              </Button>
+            )}
+          </Group>
+          {attempt.activity && <Text size="sm">{attempt.activity}</Text>}
+          {attempt.evidence?.map(entry => (
+            <Surface key={entry.ItemId}>
+              <KeyValue items={[
+                { label: 'Item', value: task.items.find(item => item.ItemId === entry.ItemId)?.Item || 'Previous item' },
+                ...(entry.SHA ? [{ label: 'Commit', value: <ShortId id={entry.SHA} label="commit" /> }] : []),
+                ...['Tests', 'Diff', 'PR', 'External', 'Blockers'].filter(field => entry[field])
+                  .map(field => ({ label: field, value: entry[field] })),
+              ]} />
+            </Surface>
+          ))}
+        </Stack>;
+      })}
+    </Section>}
+  </>;
 }
 
 function LinkedChats({ task, session, item }: { task: ConnectedTask; session: string; item?: string }) {
@@ -236,6 +294,8 @@ function TaskIndex({ linked, all, session, select, pending, saveAndOpen }: {
 }) {
   const [title, setTitle] = useState('');
   const [project, setProject] = useState('');
+  const [objective, setObjective] = useState('');
+  const [checks, setChecks] = useState('');
   const [search, setSearch] = useState('');
   const others = all.filter(t => !t.sessions.includes(session) &&
     `${t.project} ${t.title}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -245,10 +305,10 @@ function TaskIndex({ linked, all, session, select, pending, saveAndOpen }: {
         {linked.length ? (
           <ListGroup label="Tasks in this chat">
             {linked.map(t => {
-              const status = taskStatus(t.status);
+              const status = taskStatus(t.outcome || t.status);
               return (
                 <ListRow key={t.id} icon={<StatusIcon status={status.status} label={status.label} />} title={t.title}
-                  meta={[kindLabel(t.kind), t.project, status.label].filter(Boolean).join(' · ')}
+                  meta={[kindLabel(t.kind), t.project, status.label, t.stop].filter(Boolean).join(' · ')}
                   trailing={progress(t)} onClick={() => select(t.id)} />
               );
             })}
@@ -264,13 +324,19 @@ function TaskIndex({ linked, all, session, select, pending, saveAndOpen }: {
         <Surface>
           <form onSubmit={e => {
             e.preventDefault();
-            if (title.trim()) saveAndOpen({ session, title: title.trim(), project: project.trim() });
+            if (title.trim()) saveAndOpen({
+              session, title: title.trim(), project: project.trim(),
+              ...(objective.trim() && { objective: objective.trim() }),
+              ...(checks.trim() && { checks: checks.split('\n').map(line => line.trim()).filter(Boolean) }),
+            });
           }}>
             <Stack gap="sm">
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <TextInput label="Task title" maxLength={256} value={title} onChange={e => setTitle(e.currentTarget.value)} />
                 <TextInput label="Project" placeholder="Optional" maxLength={256} value={project} onChange={e => setProject(e.currentTarget.value)} />
               </SimpleGrid>
+              <Textarea label="Objective" autosize maxLength={4000} value={objective} onChange={e => setObjective(e.currentTarget.value)} />
+              <Textarea label="Acceptance checks" description="One per line" autosize value={checks} onChange={e => setChecks(e.currentTarget.value)} />
               <Group justify="flex-end">
                 <Button size="xs" variant="light" type="submit" disabled={!title.trim()} loading={pending}>Create task</Button>
               </Group>
@@ -286,8 +352,8 @@ function TaskIndex({ linked, all, session, select, pending, saveAndOpen }: {
           {others.length ? (
             <ListGroup label="Other tasks">
               {others.slice(0, 30).map(t => (
-                <ListRow key={t.id} icon={<StatusIcon status={taskStatus(t.status).status} label={taskStatus(t.status).label} />} title={t.title}
-                  meta={[kindLabel(t.kind), t.project].filter(Boolean).join(' · ')}
+                <ListRow key={t.id} icon={<StatusIcon status={taskStatus(t.outcome || t.status).status} label={taskStatus(t.outcome || t.status).label} />} title={t.title}
+                  meta={[kindLabel(t.kind), t.project, t.stop].filter(Boolean).join(' · ')}
                   trailing={
                     <Tooltip label="Link this chat">
                       <ActionIcon variant="subtle" color="gray" size={32} disabled={pending} aria-label="Link this chat"

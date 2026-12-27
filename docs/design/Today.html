@@ -1,0 +1,17 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Today · Astra design study</title>
+<link rel="stylesheet" href="../../frontend/src/styles/tokens.css">
+<style>
+body{background:var(--astra-bg);color:var(--astra-text);font:14px 'IBM Plex Sans',sans-serif;margin:auto;max-width:1000px;padding:16px}
+main{display:grid;grid-template-columns:330px 1fr;gap:24px}h2{font-size:19px}h4{font:11px monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--astra-text-dim)}
+p,article{background:var(--astra-surface);padding:16px;border-radius:6px}small{display:block;color:var(--astra-text-dim);margin-top:4px}b{color:var(--astra-accent)}a{color:var(--astra-primary-text);text-decoration:none}aside{display:none}
+@media(max-width:48em){main{display:block}article{display:none}article:target{display:block}article:target aside{display:block}main:has(:target) section{display:none}}
+</style>
+<body data-mantine-color-scheme="dark">
+<h2>Today</h2><main><section>
+<h4>Needs you · 1</h4><p><a href="#review"><b>●</b> Review backup policy ›</a><small>Awaiting review · 08:45</small></p>
+<h4>Since you last checked · 2</h4><p>✓ Archive audit<small>↳ Verified manifests</small></p><a>Mark as seen</a>
+<h4>Your day · 1</h4><p>Renew permit<small>OpenTodo · Due today</small></p>
+<h4>Status · 1</h4><p>× Homelab<small>Disconnected</small></p></section>
+<article id="review"><aside><a href="#">‹ Today</a></aside><h2>Review backup policy</h2><small>Awaiting review · 08:45</small><p>Retention changes are ready to check.</p><a>Open review ›</a></article></main>

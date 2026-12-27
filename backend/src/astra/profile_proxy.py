@@ -47,6 +47,8 @@ class ProfileWorker:
                 "workspace_dir": str(settings.workspace_dir),
                 "upload_max_bytes": settings.upload_max_bytes,
                 "cron_poll_interval_s": settings.cron_poll_interval_s,
+                "data_dir": str(settings.data_dir),
+                "profile_id": settings.profile_id,
             }
         )
         # Queue connections during startup without polling or retrying mutations.

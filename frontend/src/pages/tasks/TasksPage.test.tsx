@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { jsonResponse, render } from '../../test/render';
+import { useLocation } from 'react-router';
 import TasksPage from './TasksPage';
 import * as identity from '../chats/turnIdentity';
 import { TurnIdentity } from '../chats/TurnIdentity';
@@ -63,3 +64,17 @@ it('resumes a stopped turn by prefilling an editable draft, never sending', asyn
   expect(loadComposerDraft('s1')).toMatch(/t1[\s\S]*Do not repeat external actions/);
   expect(fetch.mock.calls.every(([, init]) => !init || (init as RequestInit).method === undefined || (init as RequestInit).method === 'GET')).toBe(true);
 });
+
+it('resolves a connected task link to its chat drawer rather than a missing turn', async () => {
+  vi.stubGlobal('fetch', async (url: string) => jsonResponse(url.endsWith('/connected')
+    ? { tasks: [{ id: 'a/b', project: '', sessions: ['chat one'], title: 'Audit', items: [], status: 'open', kind: 'plan' }] }
+    : { active: [], history: [], items: [] }));
+  render(<><TasksPage /><Location /></>, { route: '/tasks?task=a%2Fb' });
+  expect(await screen.findByText('/chats/chat%20one?task=a%2Fb')).toBeVisible();
+  expect(screen.queryByText(/older than/)).toBeNull();
+});
+
+function Location() {
+  const location = useLocation();
+  return <span>{location.pathname}{location.search}</span>;
+}

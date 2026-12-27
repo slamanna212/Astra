@@ -9,6 +9,7 @@ import { appBase } from './lib/profileScope';
 const BrowserActivityPage = lazy(() => import('./pages/browser/BrowserActivityPage'));
 const CapabilitiesPage = lazy(() => import('./pages/capabilities/CapabilitiesPage'));
 const DeliverablesPage = lazy(() => import('./pages/deliverables/DeliverablesPage'));
+const TodayPage = lazy(() => import('./pages/today/TodayPage'));
 const TasksPage = lazy(() => import('./pages/tasks/TasksPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const BotsPage = lazy(() => import('./pages/bots/BotsPage'));
@@ -57,6 +58,7 @@ export function createAppRouter() {
         { path: 'browser-activity', element: <BrowserActivityPage /> },
         { path: 'capabilities', element: <CapabilitiesPage /> },
         { path: 'deliverables', element: <DeliverablesPage /> },
+        { path: 'today/:item?', element: <TodayPage /> },
         { path: 'tasks', element: <TasksPage /> },
         { path: 'insights', element: <InsightsPage /> },
         { path: 'files', element: <FilesPage /> },

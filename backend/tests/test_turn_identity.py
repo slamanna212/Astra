@@ -6,7 +6,7 @@ from astra.turn_store import TurnStore
 
 
 def test_hermes_result_survives_primary_restore(tmp_path, monkeypatch):
-    manager = ChatManager(NS(hermes_home=tmp_path, data_dir=tmp_path))
+    manager = ChatManager(NS(hermes_home=tmp_path / "hermes", work_db=tmp_path / "work.sqlite3"))
     turn = Turn('s', 'private', 'alias', None)
     turn.session_db = NS(get_messages_as_conversation=lambda _: [])
     state = NS(provider='proxy', captured_at=time.time(), requests_min=NS(limit=30, remaining=0))

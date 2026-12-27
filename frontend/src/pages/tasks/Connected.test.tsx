@@ -73,6 +73,39 @@ it('ignores stale blockers, empty signals and interruptions without a user actio
 });
 const task = { id: 'abc', handoff: 'Verify retries', title: 'Fix retries', project: 'Platform', kind: 'plan', status: 'blocked',
   sessions: ['chat a'], items: [{ Item: 'Retry', ItemId: 'abc:1', Status: 'blocked' }] };
+it('saves the objective and nonblank acceptance checks with the task', async () => {
+  const writes = serve();
+  render(<TaskDrawer session="new" draft={vi.fn()} />, { route: '/chats/new?task=' });
+  fireEvent.change(await screen.findByLabelText('Task title'), { target: { value: 'Retries' } });
+  fireEvent.change(screen.getByLabelText('Objective'), { target: { value: ' Bound retries ' } });
+  fireEvent.change(screen.getByLabelText('Acceptance checks'), { target: { value: 'Timeout\n\n Backoff ' } });
+  fireEvent.click(screen.getByText('Create task'));
+  await waitFor(() => expect(writes).toEqual([[`${API_BASE}/connected`, 'POST', {
+    session: 'new', title: 'Retries', project: '', objective: 'Bound retries', checks: ['Timeout', 'Backoff'],
+  }]]));
+});
+const record = {
+  ...task, objective: 'Bound retries', checks: ['Backoff verified'], status: 'done', outcome: 'needs_review',
+  stop: 'Open a PR', delivery: 'merged', items: [],
+  attempts: [{ id: 'turn-1', session: 'chat a', started_at: 100, state: 'finished',
+    children: [{ id: 'child-1', title: 'Check timeouts', state: 'failed' }] }],
+};
+it('shows the work record and child evidence separately from the final outcome', async () => {
+  vi.stubGlobal('fetch', async () => jsonResponse({ tasks: [record] }));
+  render(<TaskDrawer session="chat a" draft={vi.fn()} />, { route: '/?task=abc' });
+  expect(await screen.findByText('Bound retries')).toBeVisible();
+  for (const text of ['Backoff verified', 'Open a PR', 'Merged, not deployed', 'Finished', 'Failed', 'Check timeouts']) {
+    expect(screen.getByText(text)).toBeVisible();
+  }
+  expect(screen.getByText('Outcome: Needs review')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Attempt 1/ })).toHaveAttribute('href', '/chats/chat%20a');
+});
+it('surfaces review outcomes and scope even after an attempt finished', async () => {
+  vi.stubGlobal('fetch', async () => jsonResponse({ tasks: [record] }));
+  render(<ConnectedInbox />);
+  expect(await screen.findByText('Needs attention')).toBeVisible();
+  expect(screen.getAllByText(/Needs review.*Open a PR/)).toHaveLength(2);
+});
 function serve() {
   const writes: unknown[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -110,4 +143,26 @@ it('links this chat to an existing task explicitly', async () => {
   render(<TaskDrawer session="new" draft={vi.fn()} />, { route: '/chats/new?task=' });
   fireEvent.click((await screen.findAllByRole('button', { name: 'Link this chat' }))[0]!);
   await waitFor(() => expect(writes).toEqual([[`${API_BASE}/connected/abc`, 'PATCH', { session: 'new' }]]));
+});
+
+it('shows the outcome and stop in the chat task list', async () => {
+  vi.stubGlobal('fetch', async () => jsonResponse({ tasks: [record] }));
+  render(<TaskDrawer session="chat a" draft={vi.fn()} />, { route: '/?task=' });
+  expect(await screen.findByText(/Needs review · Open a PR/)).toBeVisible();
+});
+
+it('keeps the interrupted attempt evidence and checkpoint link after later runs', async () => {
+  const attempt = { ...record.attempts[0], state: 'interrupted', activity: 'Check before retry',
+    evidence: [{ ItemId: 'abc:1', Tests: '14 passed' }] };
+  vi.stubGlobal('fetch', async () => jsonResponse({ tasks: [{ ...record, attempts: [attempt] }] }));
+  render(<TaskDrawer session="chat a" draft={vi.fn()} />, { route: '/?task=abc' });
+  expect(await screen.findByText('Check before retry')).toBeVisible();
+  expect(screen.getByText('14 passed')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Review checkpoint/ })).toHaveAttribute('href', '/tasks?task=turn-1');
+});
+
+it('keeps blocked work visible while the outcome is open', async () => {
+  vi.stubGlobal('fetch', async () => jsonResponse({ tasks: [{ ...task, items: [], outcome: 'open' }] }));
+  render(<ConnectedInbox part="attention" />);
+  expect(await screen.findByText(/Blocked · Platform/)).toBeVisible();
 });

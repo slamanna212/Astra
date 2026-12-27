@@ -275,7 +275,7 @@ def test_config_rejects_weak_values(password_hash: str, tmp_path: Path) -> None:
 def test_config_defaults(password_hash: str, tmp_path: Path) -> None:
     s = Settings.from_env(_env(tmp_path, password_hash))
     assert s.cookie_secure is True
-    assert s.data_dir == tmp_path.resolve() / "astra-ui"
+    assert s.data_dir == Path.home().resolve() / ".local/state/astra"
     assert s.paths.state_db == tmp_path.resolve() / "state.db"
     assert s.paths.cron_jobs == tmp_path.resolve() / "cron" / "jobs.json"
     assert SECRET not in repr(s) and password_hash not in repr(s)

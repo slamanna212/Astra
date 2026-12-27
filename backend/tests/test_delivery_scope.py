@@ -102,7 +102,7 @@ def open_pr(api, monkeypatch):
             "merged": False,
             "mergeable": True,
             "head": {"ref": "feature", "sha": HEAD, "repo": {"full_name": P["repo"]}},
-            "base": {"ref": "main", "repo": {"full_name": P["repo"]}},
+            "base": {"ref": "main", "sha": BASE, "repo": {"full_name": P["repo"]}},
         }
     }
     comparison = {

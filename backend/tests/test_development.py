@@ -35,7 +35,7 @@ def test_tracker(monkeypatch):
 def test_refresh(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(dev.router)
-    settings = SimpleNamespace(hermes_home=tmp_path)
+    settings = SimpleNamespace(hermes_home=tmp_path, work_db=tmp_path / "work.sqlite3")
     app.dependency_overrides[dev.Ctx.__metadata__[0].dependency] = lambda: SimpleNamespace(
         settings=settings
     )

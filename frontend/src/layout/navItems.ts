@@ -1,5 +1,6 @@
 import { currentProfile } from '../lib/profileScope';
 import {
+  IconCalendar,
   IconWorld,
   IconPlug,
   IconGitPullRequest,
@@ -39,6 +40,7 @@ export interface NavItem {
 
 const items: NavItem[] = [
   { label: 'Chats', to: '/chats', icon: IconMessages, group: 'work', hasDetail: true },
+  { label: 'Today', to: '/today', icon: IconCalendar, group: 'work', hasDetail: true },
   { label: 'Task center', to: '/tasks', icon: IconListCheck, group: 'work' },
   { label: 'Artifacts & review', to: '/deliverables', icon: IconGitPullRequest, group: 'work' },
   { label: 'Scheduled tasks', to: '/cron', icon: IconClock, group: 'agent', hasDetail: true },

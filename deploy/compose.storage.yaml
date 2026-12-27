@@ -1,0 +1,11 @@
+# Overlay for the astra service. Stop old writers first; preserve legacy
+# directories for the first startup and verify migration before removing them.
+services:
+  astra:
+    environment:
+      ASTRA_DATA_DIR: /data
+    volumes:
+      - astra-data:/data
+volumes:
+  astra-data:
+    name: astra-data

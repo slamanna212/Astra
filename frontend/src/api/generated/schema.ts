@@ -1539,6 +1539,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Index */
+        get: operations["index_api_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/today/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Acknowledge */
+        put: operations["acknowledge_api_today_seen_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/today/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream */
+        get: operations["stream_api_today_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1736,6 +1787,13 @@ export interface components {
         };
         /** Create */
         Create: {
+            /** Checks */
+            checks?: string[];
+            /**
+             * Objective
+             * @default
+             */
+            objective: string;
             /**
              * Project
              * @default
@@ -2697,6 +2755,8 @@ export interface components {
             pr?: number | null;
             /** Repo */
             repo: string;
+            /** Task */
+            task?: string | null;
             /** Title */
             title: string;
         };
@@ -2754,6 +2814,11 @@ export interface components {
             query_expansion: "off" | "auto";
             /** Target Uri */
             target_uri?: string | null;
+        };
+        /** Seen */
+        Seen: {
+            /** Seen At */
+            seen_at: number;
         };
         /** SessionCount */
         SessionCount: {
@@ -3130,6 +3195,8 @@ export interface components {
              *     }
              */
             steps: components["schemas"]["StepCounts"];
+            /** Task Id */
+            task_id: string | null;
             /** Title */
             title: string | null;
             /** Turn Id */
@@ -4021,7 +4088,9 @@ export interface operations {
     };
     stop_api_chat__session_id__stop_post: {
         parameters: {
-            query?: never;
+            query?: {
+                turn_id?: string | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -4797,7 +4866,9 @@ export interface operations {
     };
     history_api_deliverables_review_history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                task?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4811,6 +4882,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6388,6 +6468,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TerminalInfo"];
+                };
+            };
+        };
+    };
+    index_api_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    acknowledge_api_today_seen_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Seen"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_api_today_stream_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

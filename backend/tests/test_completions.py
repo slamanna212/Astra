@@ -243,7 +243,7 @@ async def test_completion_turn_marks_the_user_row_as_a_notice(
 
     from astra.chat import ChatManager
 
-    manager = ChatManager(SimpleNamespace(hermes_home=tmp_path))
+    manager = ChatManager(SimpleNamespace(hermes_home=tmp_path, work_db=tmp_path / "work.sqlite3"))
     seen: list[Any] = []
     monkeypatch.setattr(manager, "_run_turn", lambda turn: seen.append(turn))
     try:
@@ -277,7 +277,7 @@ def test_delegation_joins_in_webui(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     context = pytest.importorskip("gateway.session_context")
     from astra.chat import ChatManager, Turn
 
-    manager = ChatManager(SimpleNamespace(hermes_home=tmp_path))
+    manager = ChatManager(SimpleNamespace(hermes_home=tmp_path, work_db=tmp_path / "work.sqlite3"))
     turn = Turn(session_id="s1", message="hi", model=None, provider=None)
     monkeypatch.setattr(completions, "delivery_available", lambda: consumer_running)
     tokens = manager._bind_session_context(turn)

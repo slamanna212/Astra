@@ -38,8 +38,8 @@ COPY --from=frontend-builder /build/frontend/dist ./frontend
 
 RUN groupadd --gid 1000 astra \
     && useradd --uid 1000 --gid astra --home-dir /home/astra --create-home --shell /bin/bash astra \
-    && mkdir -p /workspace \
-    && chown astra:astra /workspace
+    && mkdir -p /workspace /data \
+    && chown astra:astra /workspace /data
 
 # HERMES_HOME is intentionally empty: every deployment must point it at the
 # mounted Hermes data directory rather than silently using the base image's path.
@@ -47,11 +47,13 @@ ENV HOME=/home/astra \
     HERMES_HOME="" \
     HERMES_WRITE_SAFE_ROOT=/workspace \
     HERMES_LAZY_INSTALL_TARGET=/tmp/astra-lazy-packages \
+    ASTRA_DATA_DIR=/data \
     ASTRA_STATIC_DIR=/opt/astra/frontend \
     ASTRA_WORKSPACE_DIR=/workspace \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+VOLUME ["/data"]
 EXPOSE 9090
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
