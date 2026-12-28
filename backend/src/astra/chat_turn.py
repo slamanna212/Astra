@@ -61,6 +61,7 @@ class Turn:
     lock: threading.Lock = field(default_factory=threading.Lock)
     evidence_lock: threading.Lock = field(default_factory=threading.Lock)
     agent: Any = None
+    scope: Any = None
     # The session store this turn was built against, owned by Astra (see _build_agent).
     # Hermes' AIAgent does not expose the store it is handed, so this is the only
     # reference callers may rely on.

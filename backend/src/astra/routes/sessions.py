@@ -266,3 +266,6 @@ async def session_delete(session_id: str, ctx: Ctx) -> None:
     )
     if not deleted:
         raise HTTPException(status_code=404, detail="Session not found")
+    from astra.scope import forget
+
+    await anyio.to_thread.run_sync(forget, ctx.settings.work_db.parent, session_id)
