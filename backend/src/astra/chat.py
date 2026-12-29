@@ -504,10 +504,6 @@ class ChatManager:
             # steer() only stores a short string under Hermes' own lock. Keeping the turn lock
             # across it makes completion+drain atomic with respect to this acceptance decision.
             accepted = agent.steer(text)
-            if accepted and turn.scope:
-                turn.scope.restrict(text)
-        if accepted and turn.scope:
-            await anyio.to_thread.run_sync(turn.scope.steered, text)
         if accepted:
             self._emit(turn, "steer", {"text": text, "accepted": True})
         return bool(accepted)
@@ -805,7 +801,6 @@ class ChatManager:
                 runtime.get("provider"),
                 runtime.get("base_url"),
                 key_sig,
-                turn.scope.context() if turn.scope else None,
                 toolsets,
                 reasoning_config,
             ],
@@ -813,11 +808,7 @@ class ChatManager:
         )
         with self._cache_lock:
             cached = self._agents.get(turn.session_id)
-        if (
-            cached is not None
-            and cached.signature == signature
-            and not getattr(cached.agent, "_astra_delegated", False)
-        ):
+        if cached is not None and cached.signature == signature:
             agent = cached.agent
             clear_interrupt = getattr(agent, "clear_interrupt", None)
             if callable(clear_interrupt):
@@ -857,10 +848,8 @@ class ChatManager:
             ),
             "gateway_session_key": turn.session_id,
         }
-        if self.workspace_policy or turn.scope:
-            agent_kwargs["ephemeral_system_prompt"] = (self.workspace_policy or "") + (
-                "\n" + turn.scope.context() if turn.scope else ""
-            )
+        if self.workspace_policy:
+            agent_kwargs["ephemeral_system_prompt"] = self.workspace_policy
         agent = agent_class()(**_supported(agent_class().__init__, agent_kwargs))
         self._wire_agent_callbacks(agent, turn, interim_messages=interim_messages)
         with self._cache_lock:
@@ -878,21 +867,8 @@ class ChatManager:
         try:
             # Everything before Hermes's first model call is otherwise silent on the wire; these
             # coarse phases let the browser say what the turn is doing instead of just waiting.
-            from astra.scope import Scope
-
             self._emit_phase(turn, "preparing", "Preparing agent")
-            turn.scope = Scope(
-                self._settings.work_db.parent,
-                turn.session_id,
-                turn.message,
-                notification=turn.operation == "notification",
-            )
             agent = self._build_agent(turn)
-            from astra.scope import guard_class
-
-            if hasattr(agent, "_execute_tool_calls"):
-                guard_class(type(agent))
-                agent.astra_scope = turn.scope
             with turn.lock:
                 turn.agent = agent
             if turn.cancel.is_set():
@@ -943,10 +919,6 @@ class ChatManager:
 
             with browser_turn(self._settings.hermes_home, turn), research_turn(turn.session_id):
                 result = agent.run_conversation(**run_kwargs)
-            if turn.scope.screening and isinstance(result, dict) and result.get("final_response"):
-                answer = turn.scope.screen(result["final_response"])
-                if isinstance(answer, str):
-                    self._emit(turn, "delta", self._live_payload(turn, answer))
             turn.identity = Identity.reported(agent, result, turn.created, turn.identity)
             with turn.lock:
                 turn.accepting_steers = False
@@ -1006,8 +978,6 @@ class ChatManager:
         finally:
             with turn.lock:
                 turn.accepting_steers = False
-                if turn.scope:
-                    turn.scope.active = False
             try:
                 approval_module().unregister_gateway_notify(turn.session_id)
             except Exception:
@@ -1185,7 +1155,7 @@ class ChatManager:
         return payload
 
     def _token_callback(self, turn: Turn, text: Any) -> None:
-        if text and not (turn.scope and turn.scope.screening):
+        if text:
             self._emit(turn, "delta", self._live_payload(turn, text))
 
     def _interim_callback(self, turn: Turn, text: Any, already_streamed: bool) -> None:
@@ -1193,7 +1163,7 @@ class ChatManager:
         # never streamed (Codex commentary, a non-streamed interim answer); it is its own block.
         if already_streamed or not isinstance(text, str) or not text.strip():
             return
-        visible = redact_sensitive_text(turn.scope.screen(text) if turn.scope else text)
+        visible = redact_sensitive_text(text)
         if visible:
             self._emit(turn, "commentary", {"text": visible})
 
@@ -1305,8 +1275,6 @@ class ChatManager:
             payload["tool_name"] = str(tool_name)[:256]
         if preview:
             payload["preview"] = str(preview)[:1024]
-        if turn.scope and kwargs.get("summary"):
-            turn.scope.observe("delegate_task", kwargs["summary"])
         for key in ("subagent_id", "child_session_id", "goal", "status", "summary", "model"):
             value = kwargs.get(key)
             if value is not None and value != "":
